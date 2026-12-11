@@ -1,7 +1,7 @@
 {
   "name": "ublock-ux-filters",
   "private": true,
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "workspaces": ["packages/*", "filters/*"],
   "scripts": {
     "build": "bun packages/builder/src/index.ts build",
@@ -14,7 +14,7 @@
     "typecheck": "tsc"
   },
   "devDependencies": {
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }
 }

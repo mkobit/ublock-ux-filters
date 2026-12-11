@@ -146,6 +146,9 @@ Use an unprefixed UTC CalVer tag such as `2026.11.5` for each published release.
 Attach the generated lists to the draft before publishing it.
 Public subscription URLs are pending.
 
+After `mise exec -- bun run build`, run `mise exec -- bun run stage:release` to stage manifest-listed set files and `dist-bundle.tar.gz` under a unique `.artifacts/release/<version>-*/` directory.
+The command prints the new output path, keeps earlier output directories, and requires GNU tar.
+
 ## Pull requests
 
 Open a pull request for changes to `main`.

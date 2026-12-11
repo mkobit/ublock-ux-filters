@@ -11,6 +11,7 @@
     "dev:web": "bun run build && bun run build:web && bun packages/web/src/index.ts serve",
     "lint": "bun packages/builder/src/index.ts lint",
     "preview": "bun packages/preview/src/cli.ts preview",
+    "stage:release": "bun packages/builder/src/stage-release.ts",
     "typecheck": "tsc"
   },
   "devDependencies": {

@@ -719,3 +719,58 @@ test("Passes allowed_domains from filter.toml to adapter.lint and rejects out-of
     });
   });
 });
+
+test("Invalidates incremental lint cache when allowed_domains in filter.toml is tightened", async () => {
+  await fixture(async (root) => {
+    await writeHost(root, "a.example");
+    await Bun.write(
+      join(root, "filters/a.example/filter.toml"),
+      `
+host = "a.example"
+display_name = "A example"
+allowed_domains = ["a.example", "b.example"]
+default_variant = "dark"
+[variants.dark]
+file = "dark.ubo"
+description = "Dark theme"
+tags = ["dark-mode"]
+`,
+    );
+    await Bun.write(
+      join(root, "filters/a.example/dark.ubo"),
+      "b.example##html:style(color: black;)\n",
+    );
+    const options = {
+      rootDir: root,
+      outDir: "incremental",
+      gitSha: "demo",
+      homepageUrl: "https://example.org",
+      generatedAt: "2020-01-01T00:00:00.000Z",
+      incremental: true,
+      cacheKey: "test-aglint-v1",
+    };
+
+    await compileWorkspace(options, aglintAdapter);
+
+    await Bun.write(
+      join(root, "filters/a.example/filter.toml"),
+      `
+host = "a.example"
+display_name = "A example"
+allowed_domains = ["a.example"]
+default_variant = "dark"
+[variants.dark]
+file = "dark.ubo"
+description = "Dark theme"
+tags = ["dark-mode"]
+`,
+    );
+
+    await expect(
+      compileWorkspace(options, aglintAdapter),
+    ).rejects.toMatchObject({
+      code: "LINT_FAILED",
+      message: expect.stringContaining("[domain-scope]"),
+    });
+  });
+});

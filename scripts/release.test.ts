@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,14 +33,21 @@ async function makeTempDir(prefix: string): Promise<string> {
 
 function runBash(
   script: string,
-  options: { cwd?: string; env?: Record<string, string | undefined>; args?: string[] } = {},
+  options: {
+    cwd?: string;
+    env?: Record<string, string | undefined>;
+    args?: string[];
+  } = {},
 ) {
-  const proc = Bun.spawnSync(["bash", "-c", script, "bash", ...(options.args ?? [])], {
-    cwd: options.cwd ?? rootDir,
-    env: { ...process.env, TZ: "UTC", ...options.env },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const proc = Bun.spawnSync(
+    ["bash", "-c", script, "bash", ...(options.args ?? [])],
+    {
+      cwd: options.cwd ?? rootDir,
+      env: { ...process.env, TZ: "UTC", ...options.env },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   return {
     exitCode: proc.exitCode,
     stdout: proc.stdout.toString("utf8").trim(),
@@ -56,7 +70,9 @@ function git(cwd: string, args: string[], env?: Record<string, string>) {
     stderr: "pipe",
   });
   if (proc.exitCode !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${proc.stderr.toString("utf8")}`);
+    throw new Error(
+      `git ${args.join(" ")} failed: ${proc.stderr.toString("utf8")}`,
+    );
   }
   return proc.stdout.toString("utf8").trim();
 }
@@ -76,7 +92,10 @@ async function setupMockGitRepo() {
   git(work, ["init", "-b", "main"]);
   git(work, ["remote", "add", "origin", bare]);
 
-  await writeFile(join(work, ".release-please-manifest.json"), JSON.stringify({ ".": "0.0.0" }, null, 2) + "\n");
+  await writeFile(
+    join(work, ".release-please-manifest.json"),
+    JSON.stringify({ ".": "0.0.0" }, null, 2) + "\n",
+  );
   git(work, ["add", ".release-please-manifest.json"]);
   git(work, ["commit", "-m", "chore: initial commit"], {
     GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
@@ -94,19 +113,27 @@ async function writeExecutable(path: string, content: string) {
 
 describe("calver.sh helpers", () => {
   test("formats single-digit months and days without leading zeros", () => {
-    const jan5 = runBash(`source "${calverScript}" && calver_year_date "2026-01-05T14:30:00Z"`);
+    const jan5 = runBash(
+      `source "${calverScript}" && calver_year_date "2026-01-05T14:30:00Z"`,
+    );
     expect(jan5.exitCode).toBe(0);
     expect(jan5.stdout).toBe("2026.105");
 
-    const sep9 = runBash(`source "${calverScript}" && calver_year_date "2026-09-09T23:59:59Z"`);
+    const sep9 = runBash(
+      `source "${calverScript}" && calver_year_date "2026-09-09T23:59:59Z"`,
+    );
     expect(sep9.exitCode).toBe(0);
     expect(sep9.stdout).toBe("2026.909");
 
-    const oct1 = runBash(`source "${calverScript}" && calver_year_date "2026-10-01T00:00:00Z"`);
+    const oct1 = runBash(
+      `source "${calverScript}" && calver_year_date "2026-10-01T00:00:00Z"`,
+    );
     expect(oct1.exitCode).toBe(0);
     expect(oct1.stdout).toBe("2026.1001");
 
-    const dec13 = runBash(`source "${calverScript}" && calver_year_date "2026-12-13T05:42:53Z"`);
+    const dec13 = runBash(
+      `source "${calverScript}" && calver_year_date "2026-12-13T05:42:53Z"`,
+    );
     expect(dec13.exitCode).toBe(0);
     expect(dec13.stdout).toBe("2026.1213");
   });
@@ -114,7 +141,9 @@ describe("calver.sh helpers", () => {
   test("validates YEAR.DATE.SEQUENCE format and calendar dates", () => {
     const valid = ["2026.105.1", "2026.909.2", "2026.1001.10", "2024.229.1"];
     for (const version of valid) {
-      const res = runBash(`source "${calverScript}" && calver_validate "${version}"`);
+      const res = runBash(
+        `source "${calverScript}" && calver_validate "${version}"`,
+      );
       expect(res.exitCode).toBe(0);
     }
 
@@ -131,7 +160,9 @@ describe("calver.sh helpers", () => {
       "0.0.0",
     ];
     for (const version of invalid) {
-      const res = runBash(`source "${calverScript}" && calver_validate "${version}"`);
+      const res = runBash(
+        `source "${calverScript}" && calver_validate "${version}"`,
+      );
       expect(res.exitCode).not.toBe(0);
     }
   });
@@ -168,9 +199,15 @@ describe("plan-release.sh", () => {
   async function installPlanMocks(
     binDir: string,
     stateDir: string,
-    options: { releases: Array<{ tag_name: string; draft: boolean }>; openPr?: string },
+    options: {
+      releases: Array<{ tag_name: string; draft: boolean }>;
+      openPr?: string;
+    },
   ) {
-    await writeFile(join(stateDir, "releases.json"), JSON.stringify(options.releases));
+    await writeFile(
+      join(stateDir, "releases.json"),
+      JSON.stringify(options.releases),
+    );
     await writeFile(join(stateDir, "open_pr.txt"), options.openPr ?? "");
     await writeExecutable(
       join(binDir, "gh"),
@@ -243,10 +280,14 @@ exit 1
     // Rejects reusing 2026.105.1 on the same UTC day and suggests 2026.105.2.
     await writeFile(join(work, "filter.txt"), "two\n");
     git(work, ["add", "filter.txt"]);
-    git(work, ["commit", "-m", "feat: second filter\n\nRelease-As: 2026.105.1"], {
-      GIT_AUTHOR_DATE: "2026-01-05T18:00:00Z",
-      GIT_COMMITTER_DATE: "2026-01-05T18:00:00Z",
-    });
+    git(
+      work,
+      ["commit", "-m", "feat: second filter\n\nRelease-As: 2026.105.1"],
+      {
+        GIT_AUTHOR_DATE: "2026-01-05T18:00:00Z",
+        GIT_COMMITTER_DATE: "2026-01-05T18:00:00Z",
+      },
+    );
 
     const badRes = runBash(`bash "${planScript}"`, {
       cwd: work,
@@ -259,10 +300,19 @@ exit 1
     expect(badRes.stderr).toContain("2026.105.2");
 
     // Accepts 2026.105.2 on the same UTC day.
-    git(work, ["commit", "--amend", "-m", "feat: second filter\n\nRelease-As: 2026.105.2"], {
-      GIT_AUTHOR_DATE: "2026-01-05T18:00:00Z",
-      GIT_COMMITTER_DATE: "2026-01-05T18:00:00Z",
-    });
+    git(
+      work,
+      [
+        "commit",
+        "--amend",
+        "-m",
+        "feat: second filter\n\nRelease-As: 2026.105.2",
+      ],
+      {
+        GIT_AUTHOR_DATE: "2026-01-05T18:00:00Z",
+        GIT_COMMITTER_DATE: "2026-01-05T18:00:00Z",
+      },
+    );
     const outputSameDay = join(work, "output-same-day.txt");
     const sameDayRes = runBash(`bash "${planScript}"`, {
       cwd: work,
@@ -278,10 +328,14 @@ exit 1
     // Date rollover: next UTC day resets sequence to 1 (2026.106.1).
     await writeFile(join(work, "filter.txt"), "three\n");
     git(work, ["add", "filter.txt"]);
-    git(work, ["commit", "-m", "feat: third filter\n\nRelease-As: 2026.106.1"], {
-      GIT_AUTHOR_DATE: "2026-01-06T00:05:00Z",
-      GIT_COMMITTER_DATE: "2026-01-06T00:05:00Z",
-    });
+    git(
+      work,
+      ["commit", "-m", "feat: third filter\n\nRelease-As: 2026.106.1"],
+      {
+        GIT_AUTHOR_DATE: "2026-01-06T00:05:00Z",
+        GIT_COMMITTER_DATE: "2026-01-06T00:05:00Z",
+      },
+    );
     const outputNextDay = join(work, "output-next-day.txt");
     const nextDayRes = runBash(`bash "${planScript}"`, {
       cwd: work,
@@ -342,10 +396,16 @@ describe("publish-release.sh", () => {
     // Prepare staged release artifacts matching what stage-release.ts produces.
     const stagedDir = join(work, ".artifacts/release/2026.105.1-test");
     await mkdir(join(stagedDir, "sets"), { recursive: true });
-    await writeFile(join(stagedDir, "sets/all-defaults.txt"), "! Title: all-defaults\nexample.com##.ad\n");
+    await writeFile(
+      join(stagedDir, "sets/all-defaults.txt"),
+      "! Title: all-defaults\nexample.com##.ad\n",
+    );
     await writeFile(join(stagedDir, "dist-bundle.tar.gz"), "bundle-bytes\n");
 
-    await writeFile(join(work, ".release-please-manifest.json"), JSON.stringify({ ".": "2026.105.1" }, null, 2) + "\n");
+    await writeFile(
+      join(work, ".release-please-manifest.json"),
+      JSON.stringify({ ".": "2026.105.1" }, null, 2) + "\n",
+    );
     await writeFile(
       join(work, "CHANGELOG.md"),
       "# Changelog\n\n## [2026.105.1](https://github.com/mkobit/ublock-ux-filters/compare/0.0.0...2026.105.1) (2026-01-05)\n\n### Features\n\n* add filter\n",
@@ -371,7 +431,10 @@ describe("publish-release.sh", () => {
         },
       ]),
     );
-    await writeFile(join(stateDir, "pr.json"), JSON.stringify({ labels: [{ name: "autorelease: pending" }] }));
+    await writeFile(
+      join(stateDir, "pr.json"),
+      JSON.stringify({ labels: [{ name: "autorelease: pending" }] }),
+    );
     await writeFile(join(stateDir, "fail_once"), "1");
 
     await writeExecutable(
@@ -470,7 +533,9 @@ cat "${stagedDir}/sets/all-defaults.txt"
     const secondTry = runBash(`bash "${publishScript}"`, { cwd: work, env });
     expect(secondTry.exitCode).toBe(0);
 
-    const releases = JSON.parse(await readFile(join(stateDir, "releases.json"), "utf8")) as Array<{
+    const releases = JSON.parse(
+      await readFile(join(stateDir, "releases.json"), "utf8"),
+    ) as Array<{
       id: number;
       tag_name: string;
       draft: boolean;
@@ -480,16 +545,25 @@ cat "${stagedDir}/sets/all-defaults.txt"
     expect(releases.find((r) => r.tag_name === "2026.12.11")?.draft).toBe(true);
     const published = releases.find((r) => r.tag_name === "2026.105.1");
     expect(published?.draft).toBe(false);
-    expect(published?.assets.map((a) => a.name).sort()).toEqual(["all-defaults.txt", "dist-bundle.tar.gz"]);
+    expect(published?.assets.map((a) => a.name).sort()).toEqual([
+      "all-defaults.txt",
+      "dist-bundle.tar.gz",
+    ]);
   });
 
   test("rejects non-increasing CalVer when previous manifest is newer", async () => {
     const { work } = await setupMockGitRepo();
-    await writeFile(join(work, ".release-please-manifest.json"), JSON.stringify({ ".": "2026.105.2" }, null, 2) + "\n");
+    await writeFile(
+      join(work, ".release-please-manifest.json"),
+      JSON.stringify({ ".": "2026.105.2" }, null, 2) + "\n",
+    );
     git(work, ["add", ".release-please-manifest.json"]);
     git(work, ["commit", "-m", "chore(main): release 2026.105.2"]);
 
-    await writeFile(join(work, ".release-please-manifest.json"), JSON.stringify({ ".": "2026.105.1" }, null, 2) + "\n");
+    await writeFile(
+      join(work, ".release-please-manifest.json"),
+      JSON.stringify({ ".": "2026.105.1" }, null, 2) + "\n",
+    );
     git(work, ["add", ".release-please-manifest.json"]);
     git(work, ["commit", "-m", "chore(main): release 2026.105.1"]);
 

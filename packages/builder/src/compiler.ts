@@ -1,8 +1,29 @@
-import { link, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from "node:fs/promises";
+import {
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { hostname } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { parseFilterSetMeta, parseHostMeta, splitFilterToken } from "@ubdf/schema";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import type { CanonicalFilterId, FilterSetMeta, HostMeta } from "@ubdf/schema";
+import {
+  parseFilterSetMeta,
+  parseHostMeta,
+  splitFilterToken,
+} from "@ubdf/schema";
 
 export interface LintReport {
   filePath: string;
@@ -15,7 +36,11 @@ export interface LintOptions {
 }
 
 export interface FilterParserAdapter {
-  lint(filePath: string, content: string, options?: LintOptions): Promise<LintReport>;
+  lint(
+    filePath: string,
+    content: string,
+    options?: LintOptions,
+  ): Promise<LintReport>;
 }
 
 export interface CompileOptions {
@@ -32,11 +57,19 @@ export interface CompileHooks {
   beforeOutputSwap?: () => Promise<void> | void;
 }
 
-type ErrorCode = "INVALID_META" | "INVALID_SET" | "LINT_FAILED"
-  | "MISSING_INCLUDE" | "INCLUDE_CYCLE" | "ALIAS_CONFLICT";
+type ErrorCode =
+  | "INVALID_META"
+  | "INVALID_SET"
+  | "LINT_FAILED"
+  | "MISSING_INCLUDE"
+  | "INCLUDE_CYCLE"
+  | "ALIAS_CONFLICT";
 
 export class FilterBuildError extends Error {
-  constructor(readonly code: ErrorCode, message: string) {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -75,7 +108,10 @@ export interface CompiledManifest {
   version: string;
   generatedAt: string;
   expires: string;
-  hosts: Record<string, { displayName: string; defaultVariant?: string; variants: string[] }>;
+  hosts: Record<
+    string,
+    { displayName: string; defaultVariant?: string; variants: string[] }
+  >;
   sets: Record<string, CompiledSet>;
   aliases: Record<string, CanonicalFilterId>;
   entries: Partial<Record<CanonicalFilterId, CompiledEntry>>;
@@ -94,7 +130,12 @@ async function status(path: string) {
 
 function childPath(parent: string, child: string) {
   const path = relative(parent, child);
-  return path !== "" && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+  return (
+    path !== "" &&
+    path !== ".." &&
+    !path.startsWith(`..${sep}`) &&
+    !isAbsolute(path)
+  );
 }
 
 async function rejectSymlinks(parent: string, child: string) {
@@ -132,12 +173,18 @@ async function readDescriptor<T>(
   try {
     return parse(Bun.TOML.parse(await readText(root, path)));
   } catch (error) {
-    throw new FilterBuildError(code, `${path}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new FilterBuildError(
+      code,
+      `${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
 function normalizeFragment(content: string) {
-  const normalized = content.replace(/^\uFEFF/, "").replaceAll(/\r\n?/g, "\n").trimEnd();
+  const normalized = content
+    .replace(/^\uFEFF/, "")
+    .replaceAll(/\r\n?/g, "\n")
+    .trimEnd();
   return normalized ? `${normalized}\n` : "";
 }
 
@@ -145,13 +192,22 @@ function digest(content: string) {
   return new Bun.CryptoHasher("sha256").update(content).digest("hex");
 }
 
-async function cacheFor(root: string, path: string): Promise<IncrementalCache | undefined> {
+async function cacheFor(
+  root: string,
+  path: string,
+): Promise<IncrementalCache | undefined> {
   try {
     await rejectSymlinks(root, path);
     if ((await status(path))?.isSymbolicLink()) return undefined;
-    const value = await Bun.file(path).json() as Partial<IncrementalCache>;
-    if (value.version !== 1 || typeof value.shared !== "string" || typeof value.key !== "string"
-      || typeof value.variants !== "object" || value.variants === null) return undefined;
+    const value = (await Bun.file(path).json()) as Partial<IncrementalCache>;
+    if (
+      value.version !== 1 ||
+      typeof value.shared !== "string" ||
+      typeof value.key !== "string" ||
+      typeof value.variants !== "object" ||
+      value.variants === null
+    )
+      return undefined;
     return value as IncrementalCache;
   } catch {
     return undefined;
@@ -163,7 +219,11 @@ async function writeCache(root: string, path: string, value: IncrementalCache) {
     await rejectSymlinks(root, path);
     const directory = dirname(path);
     await mkdir(directory, { recursive: true });
-    if ((await status(directory))?.isSymbolicLink() || (await status(path))?.isSymbolicLink()) return;
+    if (
+      (await status(directory))?.isSymbolicLink() ||
+      (await status(path))?.isSymbolicLink()
+    )
+      return;
     const temporary = await mkdtemp(join(directory, ".filter-build-cache-"));
     try {
       const next = join(temporary, "next.json");
@@ -178,27 +238,48 @@ async function writeCache(root: string, path: string, value: IncrementalCache) {
 }
 
 async function sharedFingerprint(root: string) {
-  const paths = ["bun.lock", "bunfig.toml", "mise.toml", "package.json", "tsconfig.json", "packages/builder/package.json", "packages/schema/package.json"];
+  const paths = [
+    "bun.lock",
+    "bunfig.toml",
+    "mise.toml",
+    "package.json",
+    "tsconfig.json",
+    "packages/builder/package.json",
+    "packages/schema/package.json",
+  ];
   for (const directory of ["packages/builder/src", "packages/schema/src"]) {
     const full = join(root, directory);
     if ((await status(full))?.isDirectory()) {
-      for (const entry of await readdir(full, { recursive: true, withFileTypes: true })) {
-        if (entry.isFile()) paths.push(relative(root, join(entry.parentPath, entry.name)));
+      for (const entry of await readdir(full, {
+        recursive: true,
+        withFileTypes: true,
+      })) {
+        if (entry.isFile())
+          paths.push(relative(root, join(entry.parentPath, entry.name)));
       }
     }
   }
   const parts: string[] = [];
   for (const path of paths.sort()) {
     const full = join(root, path);
-    if ((await status(full))?.isFile()) parts.push(`${path}\0${await readText(root, full)}`);
+    if ((await status(full))?.isFile())
+      parts.push(`${path}\0${await readText(root, full)}`);
   }
   return digest(`${Bun.version}\0${parts.join("\0")}`);
 }
 
-async function outputEntries(destination: string): Promise<Record<string, unknown> | undefined> {
+async function outputEntries(
+  destination: string,
+): Promise<Record<string, unknown> | undefined> {
   try {
-    const manifest = await Bun.file(join(destination, "manifest.json")).json() as { entries?: unknown };
-    if (typeof manifest.entries !== "object" || manifest.entries === null || Array.isArray(manifest.entries)) {
+    const manifest = (await Bun.file(
+      join(destination, "manifest.json"),
+    ).json()) as { entries?: unknown };
+    if (
+      typeof manifest.entries !== "object" ||
+      manifest.entries === null ||
+      Array.isArray(manifest.entries)
+    ) {
       return undefined;
     }
     return manifest.entries as Record<string, unknown>;
@@ -207,15 +288,30 @@ async function outputEntries(destination: string): Promise<Record<string, unknow
   }
 }
 
-function cachedReport(value: unknown, source: string, content: string, filePath: string, previous: unknown): LintReport | undefined {
-  if (typeof value !== "object" || value === null
-    || Reflect.get(value, "source") !== source
-    || !Number.isSafeInteger(Reflect.get(value, "ruleCount"))
-    || Reflect.get(value, "ruleCount") < 0
-    || typeof previous !== "object" || previous === null
-    || Reflect.get(previous, "sha256") !== digest(content)
-    || Reflect.get(previous, "ruleCount") !== Reflect.get(value, "ruleCount")) return undefined;
-  return { filePath, ruleCount: Reflect.get(value, "ruleCount") as number, errors: [] };
+function cachedReport(
+  value: unknown,
+  source: string,
+  content: string,
+  filePath: string,
+  previous: unknown,
+): LintReport | undefined {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Reflect.get(value, "source") !== source ||
+    !Number.isSafeInteger(Reflect.get(value, "ruleCount")) ||
+    Reflect.get(value, "ruleCount") < 0 ||
+    typeof previous !== "object" ||
+    previous === null ||
+    Reflect.get(previous, "sha256") !== digest(content) ||
+    Reflect.get(previous, "ruleCount") !== Reflect.get(value, "ruleCount")
+  )
+    return undefined;
+  return {
+    filePath,
+    ruleCount: Reflect.get(value, "ruleCount") as number,
+    errors: [],
+  };
 }
 
 async function readHostMeta(root: string, hostDir: string) {
@@ -227,7 +323,10 @@ async function readHostMeta(root: string, hostDir: string) {
       meta: parseHostMeta(Bun.TOML.parse(descriptor), basename(hostDir)),
     };
   } catch (error) {
-    throw new FilterBuildError("INVALID_META", `${descriptorPath}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new FilterBuildError(
+      "INVALID_META",
+      `${descriptorPath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
@@ -246,8 +345,17 @@ async function readFragment(
   const content = normalizeFragment(raw);
   const id = filterId(meta.host, variant);
   const source = digest(`${relative(root, file)}\0${raw}`);
-  const report = cachedReport(cache?.variants[id], source, content, file, previousEntries?.[id])
-    ?? await adapter.lint(file, content, { allowedDomains: meta.allowed_domains });
+  const report =
+    cachedReport(
+      cache?.variants[id],
+      source,
+      content,
+      file,
+      previousEntries?.[id],
+    ) ??
+    (await adapter.lint(file, content, {
+      allowedDomains: meta.allowed_domains,
+    }));
   return { variant, meta: description, content, report, source };
 }
 
@@ -261,14 +369,31 @@ async function readHost(
   const { meta } = await readHostMeta(root, hostDir);
   const fragments = [];
   for (const variant of Object.keys(meta.variants).sort()) {
-    fragments.push(await readFragment(root, hostDir, meta, variant, adapter, cache, previousEntries));
+    fragments.push(
+      await readFragment(
+        root,
+        hostDir,
+        meta,
+        variant,
+        adapter,
+        cache,
+        previousEntries,
+      ),
+    );
   }
   return { meta, fragments };
 }
 
-export async function lintHostPackage(hostDir: string, adapter: FilterParserAdapter) {
+export async function lintHostPackage(
+  hostDir: string,
+  adapter: FilterParserAdapter,
+) {
   const path = resolve(hostDir);
-  const { fragments } = await readHost(await realpath(dirname(path)), path, adapter);
+  const { fragments } = await readHost(
+    await realpath(dirname(path)),
+    path,
+    adapter,
+  );
   return fragments.map(({ report }) => report);
 }
 
@@ -302,7 +427,17 @@ async function readHosts(
   for (const { hostDir, meta } of await readHostMetas(root, onlyHost)) {
     const fragments = [];
     for (const variant of Object.keys(meta.variants).sort()) {
-      fragments.push(await readFragment(root, hostDir, meta, variant, adapter, cache, previousEntries));
+      fragments.push(
+        await readFragment(
+          root,
+          hostDir,
+          meta,
+          variant,
+          adapter,
+          cache,
+          previousEntries,
+        ),
+      );
     }
     hosts.push({ meta, fragments });
   }
@@ -311,31 +446,51 @@ async function readHosts(
 
 function assertLint(reports: LintReport[]) {
   const errors = reports.flatMap(({ filePath, errors }) =>
-    errors.map(({ line, rule, message }) => `${filePath}:${line} [${rule}] ${message}`));
+    errors.map(
+      ({ line, rule, message }) => `${filePath}:${line} [${rule}] ${message}`,
+    ),
+  );
   if (errors.length > 0) {
     throw new FilterBuildError("LINT_FAILED", errors.join("\n"));
   }
 }
 
-export async function lintWorkspace(rootDir: string, adapter: FilterParserAdapter, host?: string) {
+export async function lintWorkspace(
+  rootDir: string,
+  adapter: FilterParserAdapter,
+  host?: string,
+) {
   const hosts = await readHosts(await realpath(rootDir), adapter, host);
-  assertLint(hosts.flatMap(({ fragments }) => fragments.map(({ report }) => report)));
+  assertLint(
+    hosts.flatMap(({ fragments }) => fragments.map(({ report }) => report)),
+  );
 }
 
 function filterId(host: string, variant: string): CanonicalFilterId {
   return `${host}::${variant}`;
 }
 
-function compileAliases(hosts: HostMeta[], entries: Map<CanonicalFilterId, CompiledEntry>) {
+function compileAliases(
+  hosts: HostMeta[],
+  entries: Map<CanonicalFilterId, CompiledEntry>,
+) {
   const aliases = new Map<string, CanonicalFilterId>();
   for (const host of hosts) {
-    const declared = Object.entries(host.aliases ?? {}).sort(([left], [right]) =>
-      left < right ? -1 : left > right ? 1 : 0);
+    const declared = Object.entries(host.aliases ?? {}).sort(
+      ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
+    );
     for (const [key, value] of declared) {
-      const source = key.includes("::") ? key as CanonicalFilterId : filterId(host.host, key);
-      const target = value.includes("::") ? value as CanonicalFilterId : filterId(host.host, value);
+      const source = key.includes("::")
+        ? (key as CanonicalFilterId)
+        : filterId(host.host, key);
+      const target = value.includes("::")
+        ? (value as CanonicalFilterId)
+        : filterId(host.host, value);
       if (entries.has(source) || aliases.has(source) || !entries.has(target)) {
-        throw new FilterBuildError("ALIAS_CONFLICT", `Invalid alias ${source} → ${target}`);
+        throw new FilterBuildError(
+          "ALIAS_CONFLICT",
+          `Invalid alias ${source} → ${target}`,
+        );
       }
       aliases.set(source, target);
     }
@@ -352,7 +507,10 @@ export function orderEntries(
   function visit(id: CanonicalFilterId) {
     if (ordered.has(id)) return;
     if (active.has(id)) {
-      throw new FilterBuildError("INCLUDE_CYCLE", `Include cycle: ${[...active, id].join(" → ")}`);
+      throw new FilterBuildError(
+        "INCLUDE_CYCLE",
+        `Include cycle: ${[...active, id].join(" → ")}`,
+      );
     }
     const entry = entries.get(id);
     if (!entry) {
@@ -368,7 +526,10 @@ export function orderEntries(
 }
 
 export function stripFragmentHeaders(fragment: string): string {
-  return fragment.replace(/^(?:\[Adblock[^\n]*\]|!\s*(?:Title|Expires|Version|Homepage):[^\n]*)\n/gim, "");
+  return fragment.replace(
+    /^(?:\[Adblock[^\n]*\]|!\s*(?:Title|Expires|Version|Homepage):[^\n]*)\n/gim,
+    "",
+  );
 }
 
 export function composeFragments(
@@ -384,7 +545,10 @@ function selectMembers(
   entries: Map<CanonicalFilterId, CompiledEntry>,
   aliases: Map<string, CanonicalFilterId>,
 ) {
-  function resolveToken(token: string, allowHost: boolean): CanonicalFilterId[] {
+  function resolveToken(
+    token: string,
+    allowHost: boolean,
+  ): CanonicalFilterId[] {
     const parsed = splitFilterToken(token);
     if (parsed?.variant !== undefined) {
       const id = filterId(parsed.host, parsed.variant);
@@ -394,19 +558,25 @@ function selectMembers(
     const host = parsed && hosts.get(parsed.host);
     if (parsed && host) {
       if (parsed.variant === undefined && allowHost) {
-        return Object.keys(host.variants).map((variant) => filterId(host.host, variant));
+        return Object.keys(host.variants).map((variant) =>
+          filterId(host.host, variant),
+        );
       }
       if (parsed.variant === undefined && host.default_variant !== undefined) {
         return [filterId(host.host, host.default_variant)];
       }
     }
-    throw new FilterBuildError("INVALID_SET", `Set ${set.name} references unknown filter ${token}`);
+    throw new FilterBuildError(
+      "INVALID_SET",
+      `Set ${set.name} references unknown filter ${token}`,
+    );
   }
 
   const members = new Set<CanonicalFilterId>();
   if (set.mode === "all-defaults") {
     for (const host of hosts.values()) {
-      if (host.default_variant !== undefined) members.add(filterId(host.host, host.default_variant));
+      if (host.default_variant !== undefined)
+        members.add(filterId(host.host, host.default_variant));
     }
   }
   if (set.mode === "tag") {
@@ -423,19 +593,42 @@ function selectMembers(
   return [...members].sort();
 }
 
-const reservedPaths = [".git", ".beads", "filters", "sets", "packages", "node_modules"];
+const reservedPaths = [
+  ".git",
+  ".beads",
+  "filters",
+  "sets",
+  "packages",
+  "node_modules",
+];
 
-function artifactPaths(value: unknown, group: string, field: string, pattern: RegExp) {
-  if (typeof value !== "object" || value === null || !Object.hasOwn(value, group)) {
+function artifactPaths(
+  value: unknown,
+  group: string,
+  field: string,
+  pattern: RegExp,
+) {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !Object.hasOwn(value, group)
+  ) {
     return undefined;
   }
   const entries = Reflect.get(value, group);
-  if (typeof entries !== "object" || entries === null || Array.isArray(entries)) {
+  if (
+    typeof entries !== "object" ||
+    entries === null ||
+    Array.isArray(entries)
+  ) {
     return undefined;
   }
   const paths = new Set<string>();
   for (const entry of Object.values(entries)) {
-    const path = entry && typeof entry === "object" ? Reflect.get(entry, field) : undefined;
+    const path =
+      entry && typeof entry === "object"
+        ? Reflect.get(entry, field)
+        : undefined;
     if (typeof path !== "string" || !pattern.test(path)) return undefined;
     paths.add(path);
   }
@@ -451,14 +644,33 @@ async function isBuildOutput(directory: string) {
   } catch {
     return false;
   }
-  const fragments = artifactPaths(manifest, "entries", "fragmentPath", /^raw\/[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+\.txt$/);
-  const sets = artifactPaths(manifest, "sets", "setPath", /^sets\/[a-z0-9-]+\.txt$/);
+  const fragments = artifactPaths(
+    manifest,
+    "entries",
+    "fragmentPath",
+    /^raw\/[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+\.txt$/,
+  );
+  const sets = artifactPaths(
+    manifest,
+    "sets",
+    "setPath",
+    /^sets\/[a-z0-9-]+\.txt$/,
+  );
   if (!fragments || !sets) return false;
   const expected = new Set(["manifest.json", ...fragments, ...sets]);
   const found = new Set<string>();
-  for (const file of await readdir(directory, { recursive: true, withFileTypes: true })) {
-    const path = relative(directory, join(file.parentPath, file.name)).split(sep).join("/");
-    if (file.isDirectory() && [...expected].some((name) => name.startsWith(`${path}/`))) continue;
+  for (const file of await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    const path = relative(directory, join(file.parentPath, file.name))
+      .split(sep)
+      .join("/");
+    if (
+      file.isDirectory() &&
+      [...expected].some((name) => name.startsWith(`${path}/`))
+    )
+      continue;
     if (!file.isFile() || !expected.has(path)) return false;
     found.add(path);
   }
@@ -477,23 +689,39 @@ function isProcessAlive(pid: number) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return !(error instanceof Error && "code" in error && error.code === "ESRCH");
+    return !(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    );
   }
 }
 
-async function readLockOwner(ownerPath: string): Promise<LockOwner | undefined> {
+async function readLockOwner(
+  ownerPath: string,
+): Promise<LockOwner | undefined> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const raw = await Bun.file(ownerPath).json() as Partial<LockOwner>;
-      if (typeof raw === "object" && raw !== null
-        && typeof raw.pid === "number" && Number.isSafeInteger(raw.pid) && raw.pid > 0
-        && typeof raw.startedAt === "string"
-        && typeof raw.hostname === "string") {
+      const raw = (await Bun.file(ownerPath).json()) as Partial<LockOwner>;
+      if (
+        typeof raw === "object" &&
+        raw !== null &&
+        typeof raw.pid === "number" &&
+        Number.isSafeInteger(raw.pid) &&
+        raw.pid > 0 &&
+        typeof raw.startedAt === "string" &&
+        typeof raw.hostname === "string"
+      ) {
         return raw as LockOwner;
       }
       return undefined;
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT" && attempt < 2) {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT" &&
+        attempt < 2
+      ) {
         await Bun.sleep(15);
         continue;
       }
@@ -514,7 +742,11 @@ function activeLockError(destination: string, lock: string, owner?: LockOwner) {
   );
 }
 
-async function recoverInterruptedSwap(parent: string, destination: string, prefix: string) {
+async function recoverInterruptedSwap(
+  parent: string,
+  destination: string,
+  prefix: string,
+) {
   const tempDirs = (await readdir(parent, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix))
     .map((entry) => join(parent, entry.name));
@@ -529,7 +761,11 @@ async function recoverInterruptedSwap(parent: string, destination: string, prefi
       const info = await status(previous);
       if (!info?.isDirectory()) continue;
       const valid = await isBuildOutput(previous);
-      if (bestPath === undefined || (valid && !bestValid) || (valid === bestValid && info.mtimeMs > bestMtime)) {
+      if (
+        bestPath === undefined ||
+        (valid && !bestValid) ||
+        (valid === bestValid && info.mtimeMs > bestMtime)
+      ) {
         bestPath = previous;
         bestValid = valid;
         bestMtime = info.mtimeMs;
@@ -559,35 +795,58 @@ async function withOutputLock<T>(
     try {
       await mkdir(lock, { recursive: false });
       try {
-        const owner: LockOwner = { pid: process.pid, startedAt: new Date().toISOString(), hostname: currentHost };
+        const owner: LockOwner = {
+          pid: process.pid,
+          startedAt: new Date().toISOString(),
+          hostname: currentHost,
+        };
         await Bun.write(ownerPath, `${JSON.stringify(owner)}\n`);
       } catch (error) {
         await rm(lock, { recursive: true, force: true });
         throw error;
       }
       try {
-        await recoverInterruptedSwap(parent, destination, `.${base}.filter-build-`);
+        await recoverInterruptedSwap(
+          parent,
+          destination,
+          `.${base}.filter-build-`,
+        );
         return await run();
       } finally {
         await rm(lock, { recursive: true, force: true });
       }
     } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      ) {
         throw error;
       }
       const lockInfo = await status(lock);
       if (lockInfo && !lockInfo.isDirectory()) {
-        throw new BuildLockError(`Output lock path ${lock} is not a directory. Remove it if no build is running.`);
+        throw new BuildLockError(
+          `Output lock path ${lock} is not a directory. Remove it if no build is running.`,
+        );
       }
       const owner = await readLockOwner(ownerPath);
-      if (owner && owner.hostname === currentHost && !isProcessAlive(owner.pid)) {
-        const stale = join(parent, `.${base}.filter-build.lock.stale-${process.pid}-${crypto.randomUUID()}`);
+      if (
+        owner &&
+        owner.hostname === currentHost &&
+        !isProcessAlive(owner.pid)
+      ) {
+        const stale = join(
+          parent,
+          `.${base}.filter-build.lock.stale-${process.pid}-${crypto.randomUUID()}`,
+        );
         try {
           await rename(lock, stale);
           await rm(stale, { recursive: true, force: true });
           continue;
         } catch (renameError) {
-          if (renameError instanceof Error && "code" in renameError && renameError.code === "ENOENT") {
+          if (
+            renameError instanceof Error &&
+            "code" in renameError &&
+            renameError.code === "ENOENT"
+          ) {
             continue;
           }
           throw renameError;
@@ -599,26 +858,47 @@ async function withOutputLock<T>(
   throw activeLockError(destination, lock, await readLockOwner(ownerPath));
 }
 
-async function validateOutputPath(root: string, destination: string, host?: string) {
+async function validateOutputPath(
+  root: string,
+  destination: string,
+  host?: string,
+) {
   if (!childPath(root, destination)) {
     throw new Error(`Output must be inside the workspace: ${destination}`);
   }
   await rejectSymlinks(root, destination);
-  const hostOutput = host === undefined ? undefined : join(root, "filters", host, "dist");
-  if (destination !== hostOutput && (dirname(destination) !== root
-    || basename(destination).startsWith(".") || reservedPaths.includes(basename(destination)))) {
-    throw new Error(`Output must be a workspace directory outside source directories: ${destination}`);
+  const hostOutput =
+    host === undefined ? undefined : join(root, "filters", host, "dist");
+  if (
+    destination !== hostOutput &&
+    (dirname(destination) !== root ||
+      basename(destination).startsWith(".") ||
+      reservedPaths.includes(basename(destination)))
+  ) {
+    throw new Error(
+      `Output must be a workspace directory outside source directories: ${destination}`,
+    );
   }
-  if (host !== undefined && destination === hostOutput && !(await status(dirname(destination)))?.isDirectory()) {
+  if (
+    host !== undefined &&
+    destination === hostOutput &&
+    !(await status(dirname(destination)))?.isDirectory()
+  ) {
     throw new FilterBuildError("INVALID_META", `Unknown host: ${host}`);
   }
 }
 
 async function validateOutputDirectory(destination: string) {
   const current = await status(destination);
-  if (current && (!current.isDirectory()
-    || ((await readdir(destination)).length > 0 && !(await isBuildOutput(destination))))) {
-    throw new Error(`Output must be empty or contain only files from a previous build: ${destination}`);
+  if (
+    current &&
+    (!current.isDirectory() ||
+      ((await readdir(destination)).length > 0 &&
+        !(await isBuildOutput(destination))))
+  ) {
+    throw new Error(
+      `Output must be empty or contain only files from a previous build: ${destination}`,
+    );
   }
 }
 
@@ -629,7 +909,9 @@ async function writeArtifacts(
   hooks?: CompileHooks,
 ) {
   const parent = dirname(destination);
-  const temporary = await mkdtemp(join(parent, `.${basename(destination)}.filter-build-`));
+  const temporary = await mkdtemp(
+    join(parent, `.${basename(destination)}.filter-build-`),
+  );
   const next = join(temporary, "next");
   const previous = join(temporary, "previous");
   let restorePrevious = false;
@@ -638,8 +920,13 @@ async function writeArtifacts(
     for (const [path, content] of files) {
       const source = join(destination, path);
       const target = join(next, path);
-      if (reuseUnchanged && (await status(source))?.isFile()
-        && Buffer.from(await Bun.file(source).arrayBuffer()).equals(Buffer.from(content))) {
+      if (
+        reuseUnchanged &&
+        (await status(source))?.isFile() &&
+        Buffer.from(await Bun.file(source).arrayBuffer()).equals(
+          Buffer.from(content),
+        )
+      ) {
         try {
           await mkdir(dirname(target), { recursive: true });
           await link(source, target);
@@ -681,18 +968,29 @@ export async function compileWorkspace(
   return await withOutputLock(destination, async () => {
     await validateOutputDirectory(destination);
     const cacheEnabled = options.incremental && options.cacheKey !== undefined;
-    const cachePath = join(root, ".filter-build-cache", `${digest(relative(root, destination))}.json`);
+    const cachePath = join(
+      root,
+      ".filter-build-cache",
+      `${digest(relative(root, destination))}.json`,
+    );
     const shared = cacheEnabled ? await sharedFingerprint(root) : undefined;
     const previous = cacheEnabled ? await cacheFor(root, cachePath) : undefined;
-    const cache = previous !== undefined && previous.shared === shared && previous.key === options.cacheKey
-      ? previous
-      : undefined;
-    const previousEntries = cache === undefined ? undefined : await outputEntries(destination);
+    const cache =
+      previous !== undefined &&
+      previous.shared === shared &&
+      previous.key === options.cacheKey
+        ? previous
+        : undefined;
+    const previousEntries =
+      cache === undefined ? undefined : await outputEntries(destination);
     const hosts = new Map<string, HostMeta>();
     const entries = new Map<CanonicalFilterId, CompiledEntry>();
     const files = new Map<string, string>();
     const packages = await readHostMetas(root);
-    if (onlyHost !== undefined && !packages.some(({ meta }) => meta.host === onlyHost)) {
+    if (
+      onlyHost !== undefined &&
+      !packages.some(({ meta }) => meta.host === onlyHost)
+    ) {
       throw new FilterBuildError("INVALID_META", `Unknown host: ${onlyHost}`);
     }
     for (const { meta } of packages) {
@@ -701,8 +999,11 @@ export async function compileWorkspace(
         const description = meta.variants[variant]!;
         const id = filterId(meta.host, variant);
         entries.set(id, {
-          id, host: meta.host, variant,
-          description: description.description, tags: description.tags,
+          id,
+          host: meta.host,
+          variant,
+          description: description.description,
+          tags: description.tags,
           resolvedIncludes: description.includes ?? [],
           fragmentPath: `raw/${meta.host}/${variant}.txt`,
           ruleCount: 0,
@@ -712,7 +1013,9 @@ export async function compileWorkspace(
     }
     const aliases = compileAliases([...hosts.values()], entries);
     for (const entry of entries.values()) {
-      entry.resolvedIncludes = entry.resolvedIncludes.map((id) => aliases.get(id) ?? id);
+      entry.resolvedIncludes = entry.resolvedIncludes.map(
+        (id) => aliases.get(id) ?? id,
+      );
     }
     const requested = [...entries.values()]
       .filter((entry) => onlyHost === undefined || entry.host === onlyHost)
@@ -724,7 +1027,15 @@ export async function compileWorkspace(
       for (const variant of Object.keys(meta.variants).sort()) {
         const id = filterId(meta.host, variant);
         if (!relevant.has(id)) continue;
-        const fragment = await readFragment(root, hostDir, meta, variant, adapter, cache, previousEntries);
+        const fragment = await readFragment(
+          root,
+          hostDir,
+          meta,
+          variant,
+          adapter,
+          cache,
+          previousEntries,
+        );
         reports.set(id, fragment.report);
         const entry = entries.get(id)!;
         entry.ruleCount = fragment.report.ruleCount;
@@ -742,15 +1053,23 @@ export async function compileWorkspace(
     const sets = new Map<string, CompiledSet>();
     const expires = "1 day";
     const directory = join(root, "sets");
-    for (const filename of onlyHost === undefined ? await list(root, directory) : []) {
+    for (const filename of onlyHost === undefined
+      ? await list(root, directory)
+      : []) {
       if (!filename.endsWith(".toml")) continue;
       const path = join(directory, filename);
       const raw = await readText(root, path);
       let set: FilterSetMeta;
       try {
-        set = parseFilterSetMeta(Bun.TOML.parse(raw), basename(filename, ".toml"));
+        set = parseFilterSetMeta(
+          Bun.TOML.parse(raw),
+          basename(filename, ".toml"),
+        );
       } catch (error) {
-        throw new FilterBuildError("INVALID_SET", `${path}: ${error instanceof Error ? error.message : String(error)}`);
+        throw new FilterBuildError(
+          "INVALID_SET",
+          `${path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
       const members = selectMembers(set, hosts, entries, aliases);
       const ids = orderEntries(members, entries);
@@ -762,9 +1081,17 @@ export async function compileWorkspace(
         `! Homepage: ${options.homepageUrl}`,
         `! Included: ${ids.join(", ")}`,
       ].join("\n");
-      const content = composeFragments(ids, (id) => files.get(entries.get(id)!.fragmentPath)!);
+      const content = composeFragments(
+        ids,
+        (id) => files.get(entries.get(id)!.fragmentPath)!,
+      );
       files.set(setPath, `${header}\n\n${content}`);
-      sets.set(set.name, { name: set.name, description: set.description, setPath, members });
+      sets.set(set.name, {
+        name: set.name,
+        description: set.description,
+        setPath,
+        members,
+      });
     }
     if (onlyHost !== undefined) {
       for (const id of entries.keys()) {
@@ -777,23 +1104,41 @@ export async function compileWorkspace(
       version: options.gitSha,
       generatedAt: options.generatedAt ?? new Date().toISOString(),
       expires,
-      hosts: Object.fromEntries(packages.flatMap(({ meta }) => {
-        const variants = Object.keys(meta.variants).sort()
-          .filter((variant) => entries.has(filterId(meta.host, variant)));
-        if (variants.length === 0) return [];
-        const defaultVariant = meta.default_variant;
-        return [[meta.host, {
-          displayName: meta.display_name,
-          ...(defaultVariant !== undefined && variants.includes(defaultVariant) ? { defaultVariant } : {}),
-          variants,
-        }]];
-      })),
+      hosts: Object.fromEntries(
+        packages.flatMap(({ meta }) => {
+          const variants = Object.keys(meta.variants)
+            .sort()
+            .filter((variant) => entries.has(filterId(meta.host, variant)));
+          if (variants.length === 0) return [];
+          const defaultVariant = meta.default_variant;
+          return [
+            [
+              meta.host,
+              {
+                displayName: meta.display_name,
+                ...(defaultVariant !== undefined &&
+                variants.includes(defaultVariant)
+                  ? { defaultVariant }
+                  : {}),
+                variants,
+              },
+            ],
+          ];
+        }),
+      ),
       sets: Object.fromEntries(sets),
-      aliases: Object.fromEntries([...aliases].filter(([, id]) => entries.has(id))),
+      aliases: Object.fromEntries(
+        [...aliases].filter(([, id]) => entries.has(id)),
+      ),
       entries: Object.fromEntries(entries),
     };
     files.set("manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
-    await writeArtifacts(destination, files, previousEntries !== undefined, hooks);
+    await writeArtifacts(
+      destination,
+      files,
+      previousEntries !== undefined,
+      hooks,
+    );
     if (cacheEnabled) {
       await writeCache(root, cachePath, {
         version: 1,

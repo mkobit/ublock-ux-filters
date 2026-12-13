@@ -42,7 +42,8 @@ export class CaptureFailureError extends Error {
   }
 }
 
-const BOT_CHALLENGE_PATTERN = /captcha|verify you are human|access denied|attention required/i;
+const BOT_CHALLENGE_PATTERN =
+  /captcha|verify you are human|access denied|attention required/i;
 
 export interface ClassificationInput {
   httpStatus: number | null;
@@ -77,7 +78,10 @@ export function classifyNavigationFailure(
     };
   }
 
-  if (BOT_CHALLENGE_PATTERN.test(title) || BOT_CHALLENGE_PATTERN.test(bodyText)) {
+  if (
+    BOT_CHALLENGE_PATTERN.test(title) ||
+    BOT_CHALLENGE_PATTERN.test(bodyText)
+  ) {
     return {
       kind: "BOT_CHALLENGE",
       message: input.message ?? "Bot challenge detected in page content",
@@ -118,7 +122,10 @@ async function findFreePort(): Promise<number> {
   });
 }
 
-async function waitForGeckodriverReady(baseUrl: string, timeoutMs = 10_000): Promise<void> {
+async function waitForGeckodriverReady(
+  baseUrl: string,
+  timeoutMs = 10_000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -155,22 +162,31 @@ export class WebDriverClient {
   private readonly process: Bun.Subprocess;
   private closed = false;
 
-  private constructor(baseUrl: string, sessionId: string, proc: Bun.Subprocess) {
+  private constructor(
+    baseUrl: string,
+    sessionId: string,
+    proc: Bun.Subprocess,
+  ) {
     this.baseUrl = baseUrl;
     this.sessionId = sessionId;
     this.process = proc;
   }
 
-  static async launch(options: WebDriverLaunchOptions): Promise<WebDriverClient> {
+  static async launch(
+    options: WebDriverLaunchOptions,
+  ): Promise<WebDriverClient> {
     const port = await findFreePort();
     const baseUrl = `http://127.0.0.1:${port}`;
     const headless = options.headless ?? true;
 
-    const proc = Bun.spawn([options.geckodriverBin, "--host", "127.0.0.1", "--port", String(port)], {
-      env: options.session.env,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const proc = Bun.spawn(
+      [options.geckodriverBin, "--host", "127.0.0.1", "--port", String(port)],
+      {
+        env: options.session.env,
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
     options.session.trackChild(proc);
 
     try {
@@ -205,7 +221,11 @@ export class WebDriverClient {
         );
       }
 
-      const client = new WebDriverClient(baseUrl, sessionJson.value.sessionId, proc);
+      const client = new WebDriverClient(
+        baseUrl,
+        sessionJson.value.sessionId,
+        proc,
+      );
       await client.setTimeouts(NAVIGATION_TIMEOUT_MS);
       await client.setViewportSize(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
       return client;
@@ -215,13 +235,25 @@ export class WebDriverClient {
     }
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const response = await fetch(`${this.baseUrl}/session/${this.sessionId}${path}`, {
-      method,
-      headers: body !== undefined ? { "content-type": "application/json" } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const json = (await response.json()) as WebDriverResponse<T & WebDriverErrorValue>;
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    const response = await fetch(
+      `${this.baseUrl}/session/${this.sessionId}${path}`,
+      {
+        method,
+        headers:
+          body !== undefined
+            ? { "content-type": "application/json" }
+            : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      },
+    );
+    const json = (await response.json()) as WebDriverResponse<
+      T & WebDriverErrorValue
+    >;
     if (!response.ok) {
       const errName = json.value?.error ?? "webdriver error";
       const errMsg = json.value?.message ?? response.statusText;
@@ -234,8 +266,14 @@ export class WebDriverClient {
     await this.request("POST", "/timeouts", { pageLoad: pageLoadMs });
   }
 
-  async setViewportSize(targetWidth: number, targetHeight: number): Promise<void> {
-    await this.request("POST", "/window/rect", { width: targetWidth, height: targetHeight });
+  async setViewportSize(
+    targetWidth: number,
+    targetHeight: number,
+  ): Promise<void> {
+    await this.request("POST", "/window/rect", {
+      width: targetWidth,
+      height: targetHeight,
+    });
     const chromeDelta = await this.executeScript<{ dw: number; dh: number }>(
       "return { dw: window.outerWidth - window.innerWidth, dh: window.outerHeight - window.innerHeight };",
     );
@@ -269,7 +307,10 @@ export class WebDriverClient {
     );
   }
 
-  async waitForSelector(selector: string, timeoutMs = WAIT_FOR_TIMEOUT_MS): Promise<void> {
+  async waitForSelector(
+    selector: string,
+    timeoutMs = WAIT_FOR_TIMEOUT_MS,
+  ): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (true) {
       const found = await this.executeScript<boolean>(
@@ -292,12 +333,17 @@ export class WebDriverClient {
   }
 
   async hoverSelector(selector: string): Promise<void> {
-    const element = await this.request<Record<string, string>>("POST", "/element", {
-      using: "css selector",
-      value: selector,
-    });
+    const element = await this.request<Record<string, string>>(
+      "POST",
+      "/element",
+      {
+        using: "css selector",
+        value: selector,
+      },
+    );
     const elementId =
-      element["element-6066-11e4-a52e-4f735466cecf"] ?? Object.values(element)[0];
+      element["element-6066-11e4-a52e-4f735466cecf"] ??
+      Object.values(element)[0];
     if (!elementId) {
       throw new Error(`Element not found for hover selector: ${selector}`);
     }

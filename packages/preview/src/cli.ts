@@ -2,28 +2,46 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CANARY_RULE } from "./canary.ts";
+import type {
+  CaptureRunnerDependencies,
+  CaptureTargetSpec,
+  PassOutcome,
+} from "./capture.ts";
 import { executePassForTargets, targetKey } from "./capture.ts";
-import type { CaptureRunnerDependencies, CaptureTargetSpec, PassOutcome } from "./capture.ts";
-import { defaultBuildFilters, loadPreviewConfig, resolveVariantName } from "./config.ts";
 import type { PreviewConfig } from "./config.ts";
+import {
+  defaultBuildFilters,
+  loadPreviewConfig,
+  resolveVariantName,
+} from "./config.ts";
+import type { DemoCliArgs, DemoDependencies, DemoFormat } from "./demo.ts";
 import {
   DEFAULT_DEMO_FORMAT,
   DEFAULT_DEMO_MAX_BYTES,
   runDemo,
 } from "./demo.ts";
-import type { DemoCliArgs, DemoDependencies, DemoFormat } from "./demo.ts";
+import type {
+  DiffSelectDependencies,
+  PlannedCaptureTarget,
+} from "./diff-select.ts";
 import { selectCapturePlan } from "./diff-select.ts";
-import type { DiffSelectDependencies, PlannedCaptureTarget } from "./diff-select.ts";
-import { loadComposedVariantRules, loadFilterTextForCapture } from "./filters.ts";
-import { appendStepSummary, formatStepSummaryMarkdown, writeVisualReport } from "./report.ts";
+import {
+  loadComposedVariantRules,
+  loadFilterTextForCapture,
+} from "./filters.ts";
 import type { TargetResult, VisualReport } from "./report.ts";
-import { prepareSession } from "./session.ts";
+import {
+  appendStepSummary,
+  formatStepSummaryMarkdown,
+  writeVisualReport,
+} from "./report.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
-import { ensureToolchain } from "./toolchain.ts";
+import { prepareSession } from "./session.ts";
 import type { ToolchainPaths } from "./toolchain.ts";
+import { ensureToolchain } from "./toolchain.ts";
 
-export { loadPreviewConfig, resolveVariantName };
 export type { PreviewConfig };
+export { loadPreviewConfig, resolveVariantName };
 
 const DEFAULT_ROOT_DIR = fileURLToPath(new URL("../../../", import.meta.url));
 const PREVIEW_USAGE =
@@ -67,7 +85,9 @@ export interface CaptureCliArgs {
   keepProfile: boolean;
 }
 
-export interface CaptureDependencies extends DiffSelectDependencies, CaptureRunnerDependencies {
+export interface CaptureDependencies
+  extends DiffSelectDependencies,
+    CaptureRunnerDependencies {
   rootDir?: string;
   outDir?: string;
   ensureToolchain?: () => Promise<ToolchainPaths>;
@@ -341,7 +361,11 @@ export async function runPreview(
   const createSession = deps.prepareSession ?? prepareSession;
   const launchFirefox = deps.spawnFirefox ?? defaultSpawnFirefox;
 
-  const config = loadPreviewConfig(rootDir, parsedArgs.host, parsedArgs.variant);
+  const config = loadPreviewConfig(
+    rootDir,
+    parsedArgs.host,
+    parsedArgs.variant,
+  );
 
   await buildFilters(rootDir);
 
@@ -390,7 +414,9 @@ function toSpec(target: CaptureTarget): CaptureTargetSpec {
   };
 }
 
-function groupByVariant(targets: CaptureTarget[]): Map<string, CaptureTarget[]> {
+function groupByVariant(
+  targets: CaptureTarget[],
+): Map<string, CaptureTarget[]> {
   const grouped = new Map<string, CaptureTarget[]>();
   for (const target of targets) {
     const key = `${target.host}::${target.variant}`;
@@ -418,8 +444,12 @@ export async function runCapture(
       rootDir,
       ci: parsedArgs.ci,
       ...(parsedArgs.host !== undefined ? { host: parsedArgs.host } : {}),
-      ...(parsedArgs.variant !== undefined ? { variant: parsedArgs.variant } : {}),
-      ...(parsedArgs.baseRef !== undefined ? { baseRef: parsedArgs.baseRef } : {}),
+      ...(parsedArgs.variant !== undefined
+        ? { variant: parsedArgs.variant }
+        : {}),
+      ...(parsedArgs.baseRef !== undefined
+        ? { baseRef: parsedArgs.baseRef }
+        : {}),
     },
     deps,
   );
@@ -450,7 +480,8 @@ export async function runCapture(
       }
 
       const threeWayTargets = captureTargets.filter(
-        (target) => target.panelsMode === "3-way" && target.baseFilterPath !== undefined,
+        (target) =>
+          target.panelsMode === "3-way" && target.baseFilterPath !== undefined,
       );
       for (const [, group] of groupByVariant(threeWayTargets)) {
         const first = group[0];
@@ -567,13 +598,17 @@ export async function runCapture(
     const report: VisualReport = {
       generatedAt: now().toISOString(),
       results,
-      ...(parsedArgs.baseRef !== undefined ? { baseRef: parsedArgs.baseRef } : {}),
+      ...(parsedArgs.baseRef !== undefined
+        ? { baseRef: parsedArgs.baseRef }
+        : {}),
     };
 
     writeVisualReport(outDir, report);
     appendStepSummary(formatStepSummaryMarkdown(report), deps.stepSummaryPath);
 
-    const errorCount = results.filter((result) => result.status === "error").length;
+    const errorCount = results.filter(
+      (result) => result.status === "error",
+    ).length;
     if (errorCount > 0) {
       throw new Error(`Visual capture failed for ${errorCount} target(s)`);
     }

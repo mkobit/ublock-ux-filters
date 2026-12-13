@@ -2,7 +2,11 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CaptureError } from "./webdriver.ts";
 
-export type TargetStatus = "captured" | "skipped_by_config" | "removed" | "error";
+export type TargetStatus =
+  | "captured"
+  | "skipped_by_config"
+  | "removed"
+  | "error";
 
 export interface TargetResult {
   host: string;
@@ -119,7 +123,8 @@ function renderResultCard(result: TargetResult): string {
 export function renderGalleryHtml(report: VisualReport): string {
   const counts = {
     captured: report.results.filter((r) => r.status === "captured").length,
-    skipped: report.results.filter((r) => r.status === "skipped_by_config").length,
+    skipped: report.results.filter((r) => r.status === "skipped_by_config")
+      .length,
     removed: report.results.filter((r) => r.status === "removed").length,
     error: report.results.filter((r) => r.status === "error").length,
   };
@@ -196,7 +201,9 @@ function formatPanelsCell(result: TargetResult): string {
   if (names.length === 0) {
     return "-";
   }
-  return isNewVariantResult(result) ? `${names.join(", ")} (new variant)` : names.join(", ");
+  return isNewVariantResult(result)
+    ? `${names.join(", ")} (new variant)`
+    : names.join(", ");
 }
 
 function formatDetailsCell(result: TargetResult): string {
@@ -212,7 +219,8 @@ function formatDetailsCell(result: TargetResult): string {
       if (!err) {
         return "Error";
       }
-      const statusPart = err.httpStatus === null ? "n/a" : String(err.httpStatus);
+      const statusPart =
+        err.httpStatus === null ? "n/a" : String(err.httpStatus);
       return `\`${err.kind}\`: ${err.message} (HTTP ${statusPart}, retries: ${err.retryCount})`;
     }
   }

@@ -82,9 +82,15 @@ describe("session", () => {
       const userJs = readFileSync(join(filtered.profileDir, "user.js"), "utf8");
       expect(userJs).toContain('user_pref("ui.systemUsesDarkTheme", 0);');
       expect(userJs).toContain('user_pref("intl.accept_languages", "en-US");');
-      expect(userJs).toContain('user_pref("layout.css.devPixelsPerPx", "1.0");');
+      expect(userJs).toContain(
+        'user_pref("layout.css.devPixelsPerPx", "1.0");',
+      );
 
-      const policiesPath = join(filtered.firefoxBinDir, "distribution", "policies.json");
+      const policiesPath = join(
+        filtered.firefoxBinDir,
+        "distribution",
+        "policies.json",
+      );
       expect(existsSync(policiesPath)).toBe(true);
       const policies = JSON.parse(readFileSync(policiesPath, "utf8")) as {
         policies: {
@@ -102,8 +108,12 @@ describe("session", () => {
           };
         };
       };
-      expect(policies.policies.Extensions.Install).toEqual(["/cache/uBlock0.xpi"]);
-      const admin = policies.policies["3rdparty"].Extensions["uBlock0@raymondhill.net"].adminSettings;
+      expect(policies.policies.Extensions.Install).toEqual([
+        "/cache/uBlock0.xpi",
+      ]);
+      const admin =
+        policies.policies["3rdparty"].Extensions["uBlock0@raymondhill.net"]
+          .adminSettings;
       expect(admin.userSettings.autoUpdate).toBe(false);
       expect(admin.selectedFilterLists).toEqual(["user-filters"]);
       expect(admin.userFilters).toBe("127.0.0.1##.canary");
@@ -118,7 +128,9 @@ describe("session", () => {
       baseTmpDir: root,
     });
     try {
-      expect(existsSync(join(raw.firefoxBinDir, "distribution", "policies.json"))).toBe(false);
+      expect(
+        existsSync(join(raw.firefoxBinDir, "distribution", "policies.json")),
+      ).toBe(false);
     } finally {
       raw.cleanup();
     }
@@ -136,7 +148,9 @@ describe("session", () => {
 
     const exdevDest = join(root, "exdev-dest");
     cloneDirectoryWithHardlinks(firefoxDir, exdevDest, () => {
-      const err = new Error("cross-device link not permitted") as NodeJS.ErrnoException;
+      const err = new Error(
+        "cross-device link not permitted",
+      ) as NodeJS.ErrnoException;
       err.code = "EXDEV";
       throw err;
     });
@@ -144,7 +158,9 @@ describe("session", () => {
     expect(statSync(join(exdevDest, "firefox")).ino).not.toBe(
       statSync(join(firefoxDir, "firefox")).ino,
     );
-    expect(readFileSync(join(exdevDest, "browser", "omni.ja"), "utf8")).toBe("omni-data");
+    expect(readFileSync(join(exdevDest, "browser", "omni.ja"), "utf8")).toBe(
+      "omni-data",
+    );
   });
 
   test("respects keepProfile on cleanup", () => {

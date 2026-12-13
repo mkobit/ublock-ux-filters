@@ -19,6 +19,7 @@ jobs:
       - uses: jdx/mise-action@v3.6.3
       - run: bun install --frozen-lockfile
       - run: bun run lint
+      - run: bun run lint:code
       - run: bun run build
       - run: bun run build:web
       - run: bun test

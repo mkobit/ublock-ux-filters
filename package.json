@@ -2,19 +2,25 @@
   "name": "ublock-ux-filters",
   "private": true,
   "packageManager": "bun@1.4.5",
-  "workspaces": ["packages/*", "filters/*"],
+  "workspaces": [
+    "packages/*",
+    "filters/*"
+  ],
   "scripts": {
     "build": "bun packages/builder/src/index.ts build",
     "build:web": "bun packages/web/src/index.ts build",
     "capture": "bun packages/preview/src/cli.ts capture",
     "demo": "bun packages/preview/src/cli.ts demo",
     "dev:web": "bun run build && bun run build:web && bun packages/web/src/index.ts serve",
+    "format": "biome format --write .",
     "lint": "bun packages/builder/src/index.ts lint",
+    "lint:code": "biome check .",
     "preview": "bun packages/preview/src/cli.ts preview",
     "stage:release": "bun packages/builder/src/stage-release.ts",
     "typecheck": "tsc"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@types/bun": "1.4.5",
     "typescript": "7.0.2"
   }

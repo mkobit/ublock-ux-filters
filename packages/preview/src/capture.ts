@@ -1,19 +1,19 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { verifyCanary } from "./canary.ts";
 import type { CanaryDriver } from "./canary.ts";
+import { verifyCanary } from "./canary.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
 import { prepareSession } from "./session.ts";
 import type { ToolchainPaths } from "./toolchain.ts";
+import type { CaptureError, WebDriverLaunchOptions } from "./webdriver.ts";
 import {
   CaptureFailureError,
+  classifyNavigationFailure,
   MAX_RETRIES,
   RETRY_BACKOFF_MS,
   WAIT_FOR_TIMEOUT_MS,
   WebDriverClient,
-  classifyNavigationFailure,
 } from "./webdriver.ts";
-import type { CaptureError, WebDriverLaunchOptions } from "./webdriver.ts";
 
 export type CapturePass = "raw" | "base" | "pr";
 
@@ -51,11 +51,15 @@ export interface ExecutePassOptions {
 export interface CaptureRunnerDependencies {
   prepareSession?: (options: PrepareSessionOptions) => BrowserSession;
   launchWebDriver?: (options: WebDriverLaunchOptions) => Promise<CaptureDriver>;
-  verifyCanary?: (driver: CanaryDriver) => Promise<{ canaryMs: number; observedColor: string | null }>;
+  verifyCanary?: (
+    driver: CanaryDriver,
+  ) => Promise<{ canaryMs: number; observedColor: string | null }>;
   sleep?: (ms: number) => Promise<void>;
 }
 
-export function targetKey(target: Pick<CaptureTargetSpec, "host" | "variant" | "label">): string {
+export function targetKey(
+  target: Pick<CaptureTargetSpec, "host" | "variant" | "label">,
+): string {
   return `${target.host}::${target.variant}::${target.label}`;
 }
 
@@ -73,7 +77,9 @@ async function tryCaptureFailureScreenshot(
     const png = await driver.takeScreenshot();
     const relPath = `${target.host}/${target.variant}/${target.label}/failure-${pass}.png`;
     const absPath = join(outDir, relPath);
-    mkdirSync(join(outDir, target.host, target.variant, target.label), { recursive: true });
+    mkdirSync(join(outDir, target.host, target.variant, target.label), {
+      recursive: true,
+    });
     writeFileSync(absPath, png);
     return relPath;
   } catch {
@@ -115,7 +121,9 @@ async function captureTargetWithRetries(
       const [title, bodyText] = await Promise.all([
         driver.getTitle().catch(() => ""),
         driver
-          .executeScript<string>("return document.body?.innerText?.slice(0, 4000) ?? '';")
+          .executeScript<string>(
+            "return document.body?.innerText?.slice(0, 4000) ?? '';",
+          )
           .catch(() => ""),
       ]);
 
@@ -128,7 +136,8 @@ async function captureTargetWithRetries(
           waitMs = Date.now() - waitStart;
         } catch (error) {
           waitMs = Date.now() - waitStart;
-          const message = error instanceof Error ? error.message : String(error);
+          const message =
+            error instanceof Error ? error.message : String(error);
           failure = classifyNavigationFailure({
             httpStatus,
             timedOutPhase: "selector",
@@ -140,7 +149,12 @@ async function captureTargetWithRetries(
       if (failure === null) {
         const png = await driver.takeScreenshot();
         const relPath = `${target.host}/${target.variant}/${target.label}/${pass}.png`;
-        const targetDir = join(outDir, target.host, target.variant, target.label);
+        const targetDir = join(
+          outDir,
+          target.host,
+          target.variant,
+          target.label,
+        );
         mkdirSync(targetDir, { recursive: true });
         writeFileSync(join(outDir, relPath), png);
         return { ok: true, relativePath: relPath };
@@ -156,12 +170,20 @@ async function captureTargetWithRetries(
     }
 
     if (attempt < MAX_RETRIES) {
-      const backoff = RETRY_BACKOFF_MS[attempt] ?? RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1] ?? 3000;
+      const backoff =
+        RETRY_BACKOFF_MS[attempt] ??
+        RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1] ??
+        3000;
       await sleep(backoff);
       continue;
     }
 
-    const failureScreenshotPath = await tryCaptureFailureScreenshot(driver, outDir, target, pass);
+    const failureScreenshotPath = await tryCaptureFailureScreenshot(
+      driver,
+      outDir,
+      target,
+      pass,
+    );
     const resolvedFailure = failure ?? {
       kind: "NAVIGATION_TIMEOUT" as const,
       message: "Navigation failed",
@@ -197,16 +219,24 @@ export async function executePassForTargets(
   }
 
   const createSession = deps.prepareSession ?? prepareSession;
-  const launchDriver = deps.launchWebDriver ?? ((launchOpts) => WebDriverClient.launch(launchOpts));
+  const launchDriver =
+    deps.launchWebDriver ??
+    ((launchOpts) => WebDriverClient.launch(launchOpts));
   const runCanary = deps.verifyCanary ?? ((driver) => verifyCanary(driver));
   const sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms));
 
   const session = createSession({
     firefoxDir: options.toolchain.firefoxDir,
     mode: options.pass === "raw" ? "raw" : "filtered",
-    ...(options.pass !== "raw" ? { uboXpiPath: options.toolchain.uboXpiPath } : {}),
-    ...(options.userFilters !== undefined ? { userFilters: options.userFilters } : {}),
-    ...(options.keepProfile !== undefined ? { keepProfile: options.keepProfile } : {}),
+    ...(options.pass !== "raw"
+      ? { uboXpiPath: options.toolchain.uboXpiPath }
+      : {}),
+    ...(options.userFilters !== undefined
+      ? { userFilters: options.userFilters }
+      : {}),
+    ...(options.keepProfile !== undefined
+      ? { keepProfile: options.keepProfile }
+      : {}),
   });
 
   let driver: CaptureDriver | undefined;

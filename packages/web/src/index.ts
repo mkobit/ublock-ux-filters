@@ -1,17 +1,19 @@
-import { copyFile, lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
-  renderAppJs,
-  renderCss,
-  renderHtml,
-} from "./render.ts";
-import type {
-  BuildManifest,
-  VariantCatalogItem,
-} from "./render.ts";
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rename,
+  rm,
+} from "node:fs/promises";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import type { BuildManifest, VariantCatalogItem } from "./render.ts";
+import { renderAppJs, renderCss, renderHtml } from "./render.ts";
 import worker from "./worker.ts";
 
-const usage = "Usage: <build [--dist <dir>] [--out <dir>] [--base-url <url>] | serve [--out <dir>] [--port <n>]>";
+const usage =
+  "Usage: <build [--dist <dir>] [--out <dir>] [--base-url <url>] | serve [--out <dir>] [--port <n>]>";
 const assetExtensions = new Set([".png", ".webp", ".jpg", ".jpeg", ".svg"]);
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -47,12 +49,17 @@ async function pathStatus(path: string) {
 async function readManifest(distDir: string): Promise<BuildManifest> {
   const manifestPath = join(distDir, "manifest.json");
   if (!(await pathStatus(manifestPath))?.isFile()) {
-    throw new Error(`Missing build manifest at ${manifestPath}. Run the filter build first.`);
+    throw new Error(
+      `Missing build manifest at ${manifestPath}. Run the filter build first.`,
+    );
   }
-  return await Bun.file(manifestPath).json() as BuildManifest;
+  return (await Bun.file(manifestPath).json()) as BuildManifest;
 }
 
-async function listHostAssets(filtersDir: string, host: string): Promise<string[]> {
+async function listHostAssets(
+  filtersDir: string,
+  host: string,
+): Promise<string[]> {
   const assetsDir = join(filtersDir, host, "assets");
   const info = await pathStatus(assetsDir);
   if (!info?.isDirectory()) {
@@ -97,7 +104,9 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
   for (const entry of entries) {
     const fragmentSource = join(distDir, entry.fragmentPath);
     if (!(await pathStatus(fragmentSource))?.isFile()) {
-      throw new Error(`Missing fragment file ${fragmentSource} referenced by manifest.`);
+      throw new Error(
+        `Missing fragment file ${fragmentSource} referenced by manifest.`,
+      );
     }
     const rulesText = await Bun.file(fragmentSource).text();
     const hostMeta = manifest.hosts[entry.host];
@@ -127,16 +136,23 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
 
   const outParent = dirname(outDir);
   await mkdir(outParent, { recursive: true });
-  const stagingRoot = await mkdtemp(join(outParent, `.${basename(outDir)}.web-build-`));
+  const stagingRoot = await mkdtemp(
+    join(outParent, `.${basename(outDir)}.web-build-`),
+  );
   const nextDir = join(stagingRoot, "next");
   try {
     await mkdir(nextDir, { recursive: true });
-    await copyInto(join(distDir, "manifest.json"), join(nextDir, "manifest.json"));
+    await copyInto(
+      join(distDir, "manifest.json"),
+      join(nextDir, "manifest.json"),
+    );
 
     for (const set of Object.values(manifest.sets)) {
       const setSource = join(distDir, set.setPath);
       if (!(await pathStatus(setSource))?.isFile()) {
-        throw new Error(`Missing set file ${setSource} referenced by manifest.`);
+        throw new Error(
+          `Missing set file ${setSource} referenced by manifest.`,
+        );
       }
       await copyInto(setSource, join(nextDir, set.setPath));
     }
@@ -168,7 +184,9 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
   }
 }
 
-export function createLocalWebHandler(outDir: string): (request: Request) => Promise<Response> {
+export function createLocalWebHandler(
+  outDir: string,
+): (request: Request) => Promise<Response> {
   const rootDir = resolve(outDir);
 
   async function assetsFetch(input: Request | string): Promise<Response> {
@@ -191,7 +209,8 @@ export function createLocalWebHandler(outDir: string): (request: Request) => Pro
       return new Response("Bad Request", { status: 400 });
     }
 
-    const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
+    const relativePath =
+      decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
     const filePath = resolve(rootDir, relativePath || "index.html");
     if (filePath !== rootDir && !filePath.startsWith(rootDir + sep)) {
       return new Response("Bad Request", { status: 400 });
@@ -201,7 +220,9 @@ export function createLocalWebHandler(outDir: string): (request: Request) => Pro
       return new Response("Not Found", { status: 404 });
     }
 
-    const contentType = contentTypes[extname(filePath).toLowerCase()] ?? "application/octet-stream";
+    const contentType =
+      contentTypes[extname(filePath).toLowerCase()] ??
+      "application/octet-stream";
     const headers = { "Content-Type": contentType };
     return new Response(request.method === "HEAD" ? null : Bun.file(filePath), {
       status: 200,
@@ -218,17 +239,20 @@ export function createLocalWebHandler(outDir: string): (request: Request) => Pro
   };
 }
 
-function parseCliOptions(args: string[], allowedOptions: Set<string>): Map<string, string> {
+function parseCliOptions(
+  args: string[],
+  allowedOptions: Set<string>,
+): Map<string, string> {
   const options = new Map<string, string>();
   for (let index = 1; index < args.length; index += 2) {
     const option = args[index];
     const value = args[index + 1];
     if (
-      !option
-      || !allowedOptions.has(option)
-      || options.has(option)
-      || !value
-      || value.startsWith("--")
+      !option ||
+      !allowedOptions.has(option) ||
+      options.has(option) ||
+      !value ||
+      value.startsWith("--")
     ) {
       throw new Error(usage);
     }
@@ -237,10 +261,16 @@ function parseCliOptions(args: string[], allowedOptions: Set<string>): Map<strin
   return options;
 }
 
-export async function runCli(args: string[], cwd = process.cwd()): Promise<void> {
+export async function runCli(
+  args: string[],
+  cwd = process.cwd(),
+): Promise<void> {
   const [command] = args;
   if (command === "build") {
-    const options = parseCliOptions(args, new Set(["--dist", "--out", "--base-url"]));
+    const options = parseCliOptions(
+      args,
+      new Set(["--dist", "--out", "--base-url"]),
+    );
     const distDir = resolve(cwd, options.get("--dist") ?? "dist");
     const outDir = resolve(cwd, options.get("--out") ?? "dist-web");
     const baseUrl = options.get("--base-url");
@@ -259,7 +289,9 @@ export async function runCli(args: string[], cwd = process.cwd()): Promise<void>
     const rawPort = options.get("--port") ?? "8787";
     const port = Number(rawPort);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new Error(`Invalid port: ${rawPort}. Expected an integer between 1 and 65535.`);
+      throw new Error(
+        `Invalid port: ${rawPort}. Expected an integer between 1 and 65535.`,
+      );
     }
 
     const server = Bun.serve({

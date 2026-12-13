@@ -1,25 +1,18 @@
+# DEPRECATED / FROZEN: Releases are paused until the bootstrap workstream is complete.
 name: Release
 
 on:
-  pull_request:
-    branches:
-      - main
-    types:
-      - closed
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: release-publication-${{ github.event.pull_request.number }}
+  group: release-publication
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: >-
-      github.event.pull_request.merged &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'release-please--branches--main' &&
-      contains(github.event.pull_request.labels.*.name, 'autorelease: pending')
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -28,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.4.0
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          # Frozen: restore ref: ${{ github.event.pull_request.merge_commit_sha }} when unfreezing releases.
           fetch-depth: 2
           persist-credentials: false
       - uses: jdx/mise-action@v3.6.3
@@ -43,5 +36,6 @@ jobs:
       - name: Publish and verify release
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # Frozen: restore PR_NUMBER: ${{ github.event.pull_request.number }} when unfreezing releases.
+          PR_NUMBER: ""
         run: bash scripts/publish-release.sh

@@ -1,9 +1,8 @@
+# DEPRECATED / FROZEN: Releases are paused until the bootstrap workstream is complete.
 name: Release please
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions: {}
 
@@ -13,6 +12,7 @@ concurrency:
 
 jobs:
   plan:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

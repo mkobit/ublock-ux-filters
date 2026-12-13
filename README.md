@@ -1,7 +1,6 @@
 # uBlock UX filters
 
 [![CI](https://github.com/mkobit/ublock-ux-filters/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mkobit/ublock-ux-filters/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/mkobit/ublock-ux-filters)](https://github.com/mkobit/ublock-ux-filters/releases/latest)
 [![CalVer](https://img.shields.io/badge/CalVer-YEAR.DATE.SEQUENCE-blue)](#release-versions)
 
 This project builds plain-text uBlock Origin lists that change how websites look and behave.
@@ -138,6 +137,8 @@ Each host can declare `[preview]` in `filter.toml` with a `ci` flag and `[[previ
   ```
 
 ## Subscription publishing
+
+> **Status: Paused / deprecated.** Public GitHub releases are paused while repository automation, validation, build harness, CI/CD, and serving infrastructure are bootstrapped and aligned. Do not trigger or publish releases until the bootstrap workstream is complete.
 
 Each GitHub release contains all manifest-listed subscription files and `dist-bundle.tar.gz`.
 After the first public release, use the [latest `all-defaults.txt` URL](https://github.com/mkobit/ublock-ux-filters/releases/latest/download/all-defaults.txt) to receive updates.

@@ -344,7 +344,9 @@ async function readFragment(
   const raw = await readText(root, file);
   const content = normalizeFragment(raw);
   const id = filterId(meta.host, variant);
-  const source = digest(`${relative(root, file)}\0${raw}`);
+  const source = digest(
+    `${relative(root, file)}\0${JSON.stringify(meta.allowed_domains)}\0${raw}`,
+  );
   const report =
     cachedReport(
       cache?.variants[id],

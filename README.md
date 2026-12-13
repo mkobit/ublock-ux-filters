@@ -138,13 +138,35 @@ Each host can declare `[preview]` in `filter.toml` with a `ci` flag and `[[previ
 
 ## Subscription publishing
 
-The lists build locally today.
-The publishing plan is to attach the generated text files to GitHub Releases.
-A latest-release asset URL will let uBlock Origin receive updates from the same subscription URL.
-A tagged-release asset URL will let a user select a specific version.
-Use an unprefixed UTC CalVer tag such as `2026.11.5` for each published release.
-Attach the generated lists to the draft before publishing it.
-Public subscription URLs are pending.
+Each GitHub release contains all manifest-listed subscription files and `dist-bundle.tar.gz`.
+After the first public release, use the [latest `all-defaults.txt` URL](https://github.com/mkobit/ublock-ux-filters/releases/latest/download/all-defaults.txt) to receive updates.
+To pin a subscription to a version, use `https://github.com/mkobit/ublock-ux-filters/releases/download/<tag>/all-defaults.txt`.
+
+### Plan a release
+
+Subscription releases use unprefixed `YEAR.DATE.SEQUENCE` daily UTC CalVer.
+`DATE` is `UTC month * 100 + day` with no leading zero, and `SEQUENCE` starts at `1` per UTC day.
+To start a release, squash merge a pull request with a Conventional Commit subject such as `feat: Add a filter`.
+Add a `Release-As: YEAR.DATE.SEQUENCE` trailer after a blank line in the squash commit body.
+For example, use `Release-As: 2026.105.1` for the first release on January 5, 2026 UTC, and `Release-As: 2026.105.2` for a second release on that same UTC day.
+Subsequent eligible changes update the same release pull request, which records the proposed version and reuses it on retries.
+
+To start CI automatically, set the `RELEASE_PLEASE_TOKEN` secret to a fine-grained personal access token for this repository with write access to contents and pull requests.
+With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** in repository Actions settings and approve the generated CI run after creation or updates. [GitHub token documentation](https://docs.github.com/en/actions/concepts/security/github_token)
+
+### Publish a release
+
+Review the generated pull request and squash merge it after CI passes.
+The [release workflow](.github/workflows/release.yml) builds its exact merge commit and stages the assets before creating the draft.
+It checks the uploaded asset digests before publishing the release and creating the tag.
+It then checks the tag commit and downloads `all-defaults.txt` from the versioned and latest URLs to check the bytes.
+If a step fails, rerun the same workflow.
+The workflow reuses the version recorded in the release pull request, checks existing assets before publication, and preserves published assets on a retry.
+
+Keep the [manual draft for `2026.12.11`](https://github.com/mkobit/ublock-ux-filters/releases/tag/untagged-e5e872cde57516f2daaa) and existing production tags.
+Automated `YEAR.DATE.SEQUENCE` releases use a distinct format, so existing tags and drafts stay intact.
+
+### Stage assets locally
 
 After `mise exec -- bun run build`, run `mise exec -- bun run stage:release` to stage manifest-listed set files and `dist-bundle.tar.gz` under a unique `.artifacts/release/<version>-*/` directory.
 The command prints the new output path, keeps earlier output directories, and requires GNU tar.

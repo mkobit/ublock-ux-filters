@@ -164,22 +164,6 @@ async function list(root: string, directory: string) {
   return (await status(directory)) ? (await readdir(directory)).sort() : [];
 }
 
-async function readDescriptor<T>(
-  root: string,
-  path: string,
-  parse: (raw: unknown) => T,
-  code: "INVALID_META" | "INVALID_SET",
-): Promise<T> {
-  try {
-    return parse(Bun.TOML.parse(await readText(root, path)));
-  } catch (error) {
-    throw new FilterBuildError(
-      code,
-      `${path}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-}
-
 function normalizeFragment(content: string) {
   const normalized = content
     .replace(/^\uFEFF/, "")

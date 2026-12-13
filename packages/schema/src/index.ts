@@ -42,7 +42,10 @@ const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 function isHost(value: string): boolean {
-  return value.length <= 253 && value.split(".").every((label) => hostLabel.test(label));
+  return (
+    value.length <= 253 &&
+    value.split(".").every((label) => hostLabel.test(label))
+  );
 }
 
 function invalid(field: string, expected: string): never {
@@ -75,10 +78,14 @@ function readList<T>(
   if (!Array.isArray(value)) {
     return invalid(field, "an array");
   }
-  return Array.from(value, (item: unknown, index) => readItem(item, `${field}[${index}]`));
+  return Array.from(value, (item: unknown, index) =>
+    readItem(item, `${field}[${index}]`),
+  );
 }
 
-export function splitFilterToken(raw: string): { host: string; variant?: string } | null {
+export function splitFilterToken(
+  raw: string,
+): { host: string; variant?: string } | null {
   const [host, variant, extra] = raw.split("::");
   if (host === undefined || !isHost(host) || extra !== undefined) {
     return null;
@@ -110,10 +117,14 @@ function readVariant(value: unknown, field: string): VariantMeta {
   const file = readText(raw.file, `${field}.file`);
   if (
     !file.endsWith(".ubo") ||
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally reject ASCII control characters in file paths
     /[\\:\u0000-\u001f]/.test(file) ||
     file.split("/").some((part) => part === "" || part === "." || part === "..")
   ) {
-    return invalid(`${field}.file`, "a relative .ubo path inside the host directory");
+    return invalid(
+      `${field}.file`,
+      "a relative .ubo path inside the host directory",
+    );
   }
 
   const result: VariantMeta = {
@@ -136,10 +147,17 @@ function readBoolean(value: unknown, field: string): boolean {
 
 function isTldSuffix(tld: string): boolean {
   const labels = tld.split(".");
-  return labels.length >= 1 && labels.length <= 2 && labels.every((label) => hostLabel.test(label));
+  return (
+    labels.length >= 1 &&
+    labels.length <= 2 &&
+    labels.every((label) => hostLabel.test(label))
+  );
 }
 
-export function matchesAllowedDomain(hostname: string, pattern: string): boolean {
+export function matchesAllowedDomain(
+  hostname: string,
+  pattern: string,
+): boolean {
   const host = hostname.toLowerCase();
   const normalized = pattern.toLowerCase();
   if (normalized.endsWith(".*")) {
@@ -183,8 +201,15 @@ function readPreviewTarget(
   if (parsed.protocol !== "https:") {
     return invalid(`${field}.url`, "an https URL");
   }
-  if (!allowedDomains.some((pattern) => matchesAllowedDomain(parsed.hostname, pattern))) {
-    return invalid(`${field}.url`, "a URL whose hostname matches allowed_domains");
+  if (
+    !allowedDomains.some((pattern) =>
+      matchesAllowedDomain(parsed.hostname, pattern),
+    )
+  ) {
+    return invalid(
+      `${field}.url`,
+      "a URL whose hostname matches allowed_domains",
+    );
   }
 
   const label = readText(raw.label, `${field}.label`);
@@ -241,14 +266,20 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   if (entries.length === 0) {
     return invalid("variants", "a table with at least one variant");
   }
-  const variants = Object.fromEntries(entries.map(([name, variant]) => {
-    if (!slug.test(name)) {
-      return invalid(`variants.${name}`, "a lowercase variant identifier");
-    }
-    return [name, readVariant(variant, `variants.${name}`)];
-  }));
+  const variants = Object.fromEntries(
+    entries.map(([name, variant]) => {
+      if (!slug.test(name)) {
+        return invalid(`variants.${name}`, "a lowercase variant identifier");
+      }
+      return [name, readVariant(variant, `variants.${name}`)];
+    }),
+  );
 
-  const allowedDomains = readList(raw.allowed_domains, "allowed_domains", readText);
+  const allowedDomains = readList(
+    raw.allowed_domains,
+    "allowed_domains",
+    readText,
+  );
   if (allowedDomains.length === 0) {
     return invalid("allowed_domains", "an array with at least one domain");
   }
@@ -267,10 +298,12 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   }
   if (raw.aliases !== undefined) {
     result.aliases = Object.fromEntries(
-      Object.entries(readRecord(raw.aliases, "aliases")).map(([source, target]) => [
-        readAlias(source, `aliases.${source}`),
-        readAlias(target, `aliases.${source}`),
-      ]),
+      Object.entries(readRecord(raw.aliases, "aliases")).map(
+        ([source, target]) => [
+          readAlias(source, `aliases.${source}`),
+          readAlias(target, `aliases.${source}`),
+        ],
+      ),
     );
   }
   if (raw.preview !== undefined) {
@@ -279,11 +312,17 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   return result;
 }
 
-export function parseFilterSetMeta(value: unknown, fileStem: string): FilterSetMeta {
+export function parseFilterSetMeta(
+  value: unknown,
+  fileStem: string,
+): FilterSetMeta {
   const raw = readRecord(value, "Set descriptor");
   const name = readText(raw.name, "name");
   if (!slug.test(name) || name !== fileStem) {
-    return invalid("name", "a lowercase set identifier that matches its file name");
+    return invalid(
+      "name",
+      "a lowercase set identifier that matches its file name",
+    );
   }
 
   const mode = raw.mode;

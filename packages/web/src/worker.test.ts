@@ -48,7 +48,12 @@ function createManifest(): BuildManifest {
   };
 }
 
-function createEnv(assets: Record<string, { body: string; status?: number; contentType?: string }>): {
+function createEnv(
+  assets: Record<
+    string,
+    { body: string; status?: number; contentType?: string }
+  >,
+): {
   env: WorkerEnv;
   requests: string[];
 } {
@@ -81,7 +86,10 @@ describe("worker", () => {
       "/index.html": { body: "<h1>Catalog</h1>", contentType: "text/html" },
     });
 
-    const response = await worker.fetch(new Request("https://filters.example/index.html"), env);
+    const response = await worker.fetch(
+      new Request("https://filters.example/index.html"),
+      env,
+    );
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("<h1>Catalog</h1>");
@@ -91,7 +99,10 @@ describe("worker", () => {
   it("composes a uBlock Origin filter list for GET /custom.txt", async () => {
     const manifest = createManifest();
     const { env } = createEnv({
-      "/manifest.json": { body: JSON.stringify(manifest), contentType: "application/json" },
+      "/manifest.json": {
+        body: JSON.stringify(manifest),
+        contentType: "application/json",
+      },
       "/fragments/example.com/minimal.txt": {
         body: "[Adblock Plus 2.0]\n! Title: example.com/minimal\n! Expires: 1 day\nexample.com##.banner\n",
       },
@@ -101,12 +112,16 @@ describe("worker", () => {
     });
 
     const response = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt?include=other.com/clean,%20example.com/minimal,other.com/clean"),
+      new Request(
+        "https://filters.example/custom.txt?include=other.com/clean,%20example.com/minimal,other.com/clean",
+      ),
       env,
     );
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(await response.text()).toBe(
@@ -128,19 +143,27 @@ describe("worker", () => {
   it("returns headers with an empty body for HEAD /custom.txt", async () => {
     const manifest = createManifest();
     const { env } = createEnv({
-      "/manifest.json": { body: JSON.stringify(manifest), contentType: "application/json" },
+      "/manifest.json": {
+        body: JSON.stringify(manifest),
+        contentType: "application/json",
+      },
       "/fragments/example.com/minimal.txt": {
         body: "example.com##.banner\n",
       },
     });
 
     const response = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt?include=example.com/minimal", { method: "HEAD" }),
+      new Request(
+        "https://filters.example/custom.txt?include=example.com/minimal",
+        { method: "HEAD" },
+      ),
       env,
     );
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(await response.text()).toBe("");
@@ -159,25 +182,36 @@ describe("worker", () => {
     );
 
     expect(missingResponse.status).toBe(400);
-    expect(missingResponse.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(missingResponse.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
     expect(emptyResponse.status).toBe(400);
-    expect(emptyResponse.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(emptyResponse.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
     expect(requests).toEqual([]);
   });
 
   it("returns 400 listing unknown entry IDs", async () => {
     const manifest = createManifest();
     const { env } = createEnv({
-      "/manifest.json": { body: JSON.stringify(manifest), contentType: "application/json" },
+      "/manifest.json": {
+        body: JSON.stringify(manifest),
+        contentType: "application/json",
+      },
     });
 
     const response = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt?include=example.com/minimal,bad.example/one,toString"),
+      new Request(
+        "https://filters.example/custom.txt?include=example.com/minimal,bad.example/one,toString",
+      ),
       env,
     );
 
     expect(response.status).toBe(400);
-    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
     const body = await response.text();
     expect(body).toContain("bad.example/one");
     expect(body).toContain("toString");
@@ -187,11 +221,15 @@ describe("worker", () => {
     const { env } = createEnv({});
 
     const response = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt?include=example.com/minimal"),
+      new Request(
+        "https://filters.example/custom.txt?include=example.com/minimal",
+      ),
       env,
     );
 
     expect(response.status).toBe(500);
-    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/plain; charset=utf-8",
+    );
   });
 });

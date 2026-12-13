@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseHostMeta } from "@ubdf/schema";
 import type { HostMeta, PreviewTargetMeta } from "@ubdf/schema";
+import { parseHostMeta } from "@ubdf/schema";
 
 export interface PreviewConfig {
   host: string;
@@ -66,14 +66,11 @@ export function loadPreviewConfig(
 }
 
 export async function defaultBuildFilters(rootDir: string): Promise<void> {
-  const proc = Bun.spawn(
-    ["bun", "packages/builder/src/index.ts", "build"],
-    {
-      cwd: rootDir,
-      stdout: "inherit",
-      stderr: "inherit",
-    },
-  );
+  const proc = Bun.spawn(["bun", "packages/builder/src/index.ts", "build"], {
+    cwd: rootDir,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
   const exitCode = await proc.exited;
   if (exitCode !== 0) {
     throw new Error(`Filter build failed with exit code ${exitCode}`);

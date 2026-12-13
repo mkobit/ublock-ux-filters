@@ -1,8 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { parseHostMeta } from "@ubdf/schema";
 import type { HostMeta } from "@ubdf/schema";
+import { parseHostMeta } from "@ubdf/schema";
 import {
   compiledFilterPath,
   getTransitiveVariantIds,
@@ -68,7 +74,10 @@ export interface BaseCheckout {
 export interface DiffSelectDependencies {
   getChangedFiles?: (rootDir: string, baseRef: string) => Promise<string[]>;
   buildFilters?: (rootDir: string) => Promise<void>;
-  prepareBaseCheckout?: (rootDir: string, baseRef: string) => Promise<BaseCheckout>;
+  prepareBaseCheckout?: (
+    rootDir: string,
+    baseRef: string,
+  ) => Promise<BaseCheckout>;
 }
 
 /**
@@ -76,7 +85,10 @@ export interface DiffSelectDependencies {
  * `preview.ci === false` disables CI for the entire host; otherwise
  * `target.ci === false` opts out an individual target.
  */
-export function isTargetEnabledForCi(hostCi?: boolean, targetCi?: boolean): boolean {
+export function isTargetEnabledForCi(
+  hostCi?: boolean,
+  targetCi?: boolean,
+): boolean {
   if (hostCi === false) {
     return false;
   }
@@ -86,7 +98,9 @@ export function isTargetEnabledForCi(hostCi?: boolean, targetCi?: boolean): bool
   return true;
 }
 
-export function classifyChangedPaths(changedPaths: string[]): DiffClassification {
+export function classifyChangedPaths(
+  changedPaths: string[],
+): DiffClassification {
   let hasSharedBuildChange = false;
   const changedTomlHosts = new Set<string>();
   const changedUboFilesByHost = new Map<string, Set<string>>();
@@ -139,7 +153,10 @@ export function classifyChangedPaths(changedPaths: string[]): DiffClassification
   };
 }
 
-function loadHostMetaIfExists(rootDir: string, host: string): HostMeta | undefined {
+function loadHostMetaIfExists(
+  rootDir: string,
+  host: string,
+): HostMeta | undefined {
   const filterTomlPath = join(rootDir, "filters", host, "filter.toml");
   if (!existsSync(filterTomlPath)) {
     return undefined;
@@ -155,14 +172,21 @@ function listHostDirs(rootDir: string): string[] {
   }
   const hosts: string[] = [];
   for (const entry of readdirSync(filtersDir, { withFileTypes: true })) {
-    if (entry.isDirectory() && existsSync(join(filtersDir, entry.name, "filter.toml"))) {
+    if (
+      entry.isDirectory() &&
+      existsSync(join(filtersDir, entry.name, "filter.toml"))
+    ) {
       hosts.push(entry.name);
     }
   }
   return hosts.sort();
 }
 
-async function runCheckedCommand(cmd: string[], cwd: string, description: string): Promise<string> {
+async function runCheckedCommand(
+  cmd: string[],
+  cwd: string,
+  description: string,
+): Promise<string> {
   const proc = Bun.spawn(cmd, {
     cwd,
     stdout: "pipe",
@@ -180,7 +204,10 @@ async function runCheckedCommand(cmd: string[], cwd: string, description: string
   return stdout;
 }
 
-async function defaultGetChangedFiles(rootDir: string, baseRef: string): Promise<string[]> {
+async function defaultGetChangedFiles(
+  rootDir: string,
+  baseRef: string,
+): Promise<string[]> {
   const stdout = await runCheckedCommand(
     ["git", "diff", "--name-only", `${baseRef}...HEAD`],
     rootDir,
@@ -263,10 +290,13 @@ function addTargetPlansForVariant(
   loadComposedVariantRules(prDistDir, hostMeta.host, variant);
 
   const candidateBasePath =
-    baseDistDir !== undefined ? compiledFilterPath(baseDistDir, hostMeta.host, variant) : undefined;
+    baseDistDir !== undefined
+      ? compiledFilterPath(baseDistDir, hostMeta.host, variant)
+      : undefined;
   const hasBase =
     baseDistDir !== undefined &&
-    tryLoadComposedVariantRules(baseDistDir, hostMeta.host, variant) !== undefined;
+    tryLoadComposedVariantRules(baseDistDir, hostMeta.host, variant) !==
+      undefined;
 
   for (const target of preview.targets) {
     if (ci && !isTargetEnabledForCi(preview.ci, target.ci)) {
@@ -289,7 +319,9 @@ function addTargetPlansForVariant(
       panelsMode: hasBase ? "3-way" : "2-way",
       prFilterPath,
       ...(target.wait_for !== undefined ? { waitFor: target.wait_for } : {}),
-      ...(hasBase && candidateBasePath !== undefined ? { baseFilterPath: candidateBasePath } : {}),
+      ...(hasBase && candidateBasePath !== undefined
+        ? { baseFilterPath: candidateBasePath }
+        : {}),
     });
   }
 }
@@ -306,7 +338,11 @@ function validateHostAndVariantFilter(
     return;
   }
   const hostMeta = loadHostMetaIfExists(rootDir, host);
-  if (hostMeta && variant !== undefined && !Object.hasOwn(hostMeta.variants, variant)) {
+  if (
+    hostMeta &&
+    variant !== undefined &&
+    !Object.hasOwn(hostMeta.variants, variant)
+  ) {
     const available = Object.keys(hostMeta.variants).join(", ");
     throw new Error(
       `Unknown variant '${variant}' for host '${host}'. Available variants: ${available}`,
@@ -323,7 +359,8 @@ export async function selectCapturePlan(
 
   const buildFilters = deps.buildFilters ?? defaultBuildFilters;
   const getChangedFiles = deps.getChangedFiles ?? defaultGetChangedFiles;
-  const prepareBaseCheckout = deps.prepareBaseCheckout ?? defaultPrepareBaseCheckout;
+  const prepareBaseCheckout =
+    deps.prepareBaseCheckout ?? defaultPrepareBaseCheckout;
 
   const prDistDir = join(rootDir, "dist");
 
@@ -342,14 +379,25 @@ export async function selectCapturePlan(
       }
       if (!hostMeta.preview) {
         if (host !== undefined) {
-          throw new Error(`Host '${currentHost}' does not declare [preview] targets`);
+          throw new Error(
+            `Host '${currentHost}' does not declare [preview] targets`,
+          );
         }
         continue;
       }
 
-      const variants = variant !== undefined ? [variant] : Object.keys(hostMeta.variants).sort();
+      const variants =
+        variant !== undefined
+          ? [variant]
+          : Object.keys(hostMeta.variants).sort();
       for (const currentVariant of variants) {
-        addTargetPlansForVariant(plans, hostMeta, currentVariant, ci, prDistDir);
+        addTargetPlansForVariant(
+          plans,
+          hostMeta,
+          currentVariant,
+          ci,
+          prDistDir,
+        );
       }
     }
 
@@ -393,12 +441,17 @@ export async function selectCapturePlan(
 
     for (const currentHost of hostsToCheck) {
       const headMeta = getHeadHostMeta(currentHost);
-      const baseMeta = loadHostMetaIfExists(baseCheckout.baseRootDir, currentHost);
+      const baseMeta = loadHostMetaIfExists(
+        baseCheckout.baseRootDir,
+        currentHost,
+      );
       const tomlChanged = diff.changedTomlHosts.has(currentHost);
 
       if (headMeta?.preview) {
         const variantNames =
-          variant !== undefined ? [variant] : Object.keys(headMeta.variants).sort();
+          variant !== undefined
+            ? [variant]
+            : Object.keys(headMeta.variants).sort();
 
         for (const currentVariant of variantNames) {
           const variantMeta = headMeta.variants[currentVariant];
@@ -406,7 +459,11 @@ export async function selectCapturePlan(
             continue;
           }
 
-          const prText = tryLoadComposedVariantRules(prDistDir, currentHost, currentVariant);
+          const prText = tryLoadComposedVariantRules(
+            prDistDir,
+            currentHost,
+            currentVariant,
+          );
           const baseText = tryLoadComposedVariantRules(
             baseCheckout.baseDistDir,
             currentHost,
@@ -426,8 +483,12 @@ export async function selectCapturePlan(
             }
             const depHost = id.slice(0, sepIdx);
             const depVariant = id.slice(sepIdx + 2);
-            const depFile = getHeadHostMeta(depHost)?.variants[depVariant]?.file;
-            return depFile !== undefined && (diff.changedUboFilesByHost.get(depHost)?.has(depFile) ?? false);
+            const depFile =
+              getHeadHostMeta(depHost)?.variants[depVariant]?.file;
+            return (
+              depFile !== undefined &&
+              (diff.changedUboFilesByHost.get(depHost)?.has(depFile) ?? false)
+            );
           });
           const isAffected =
             tomlChanged ||
@@ -450,14 +511,19 @@ export async function selectCapturePlan(
         }
 
         if (tomlChanged && baseMeta?.preview) {
-          const headLabels = new Set(headMeta.preview.targets.map((target) => target.label));
+          const headLabels = new Set(
+            headMeta.preview.targets.map((target) => target.label),
+          );
           const baseVariants = Object.keys(baseMeta.variants).sort();
 
           for (const baseVariant of baseVariants) {
             if (variant !== undefined && baseVariant !== variant) {
               continue;
             }
-            const variantRemoved = !Object.hasOwn(headMeta.variants, baseVariant);
+            const variantRemoved = !Object.hasOwn(
+              headMeta.variants,
+              baseVariant,
+            );
             for (const baseTarget of baseMeta.preview.targets) {
               if (variantRemoved || !headLabels.has(baseTarget.label)) {
                 plans.push({

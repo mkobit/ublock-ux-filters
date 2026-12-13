@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseDemoArgs, runCli } from "./cli.ts";
-import { DEFAULT_DEMO_MAX_BYTES, runDemo } from "./demo.ts";
 import type { DemoDependencies, DemoDriver } from "./demo.ts";
+import { DEFAULT_DEMO_MAX_BYTES, runDemo } from "./demo.ts";
 import type { BrowserSession } from "./session.ts";
 
 const tempDirs: string[] = [];
@@ -54,11 +61,15 @@ function writeFixtureHost(rootDir: string): void {
       "[[preview.targets]]",
       'url = "https://hn.algolia.com/"',
       'label = "hn-algolia"',
-      'wait_for = "input[type=\'search\']"',
+      "wait_for = \"input[type='search']\"",
     ].join("\n"),
     "utf8",
   );
-  writeFileSync(join(distDir, "dark-mode-github-dark.txt"), "news.ycombinator.com##body:style(color: #fff)\n", "utf8");
+  writeFileSync(
+    join(distDir, "dark-mode-github-dark.txt"),
+    "news.ycombinator.com##body:style(color: #fff)\n",
+    "utf8",
+  );
 }
 
 function createFakeSession(): BrowserSession & { cleanedUp: boolean } {
@@ -125,19 +136,39 @@ describe("parseDemoArgs", () => {
 
   test("rejects invalid flags, missing --host, and bad numeric/format values", () => {
     expect(() => parseDemoArgs(["demo"])).toThrow(/Usage: demo/);
-    expect(() => parseDemoArgs(["preview", "--host", "news.ycombinator.com"])).toThrow(/Usage: demo/);
-    expect(() => parseDemoArgs(["demo", "--host", "news.ycombinator.com", "--format", "gif"])).toThrow(
-      /Usage: demo/,
-    );
-    expect(() => parseDemoArgs(["demo", "--host", "news.ycombinator.com", "--scroll-y", "-10"])).toThrow(
-      /Usage: demo/,
-    );
-    expect(() => parseDemoArgs(["demo", "--host", "news.ycombinator.com", "--max-bytes", "0"])).toThrow(
-      /Usage: demo/,
-    );
-    expect(() => parseDemoArgs(["demo", "--host", "news.ycombinator.com", "--unknown"])).toThrow(
-      /Usage: demo/,
-    );
+    expect(() =>
+      parseDemoArgs(["preview", "--host", "news.ycombinator.com"]),
+    ).toThrow(/Usage: demo/);
+    expect(() =>
+      parseDemoArgs([
+        "demo",
+        "--host",
+        "news.ycombinator.com",
+        "--format",
+        "gif",
+      ]),
+    ).toThrow(/Usage: demo/);
+    expect(() =>
+      parseDemoArgs([
+        "demo",
+        "--host",
+        "news.ycombinator.com",
+        "--scroll-y",
+        "-10",
+      ]),
+    ).toThrow(/Usage: demo/);
+    expect(() =>
+      parseDemoArgs([
+        "demo",
+        "--host",
+        "news.ycombinator.com",
+        "--max-bytes",
+        "0",
+      ]),
+    ).toThrow(/Usage: demo/);
+    expect(() =>
+      parseDemoArgs(["demo", "--host", "news.ycombinator.com", "--unknown"]),
+    ).toThrow(/Usage: demo/);
   });
 });
 
@@ -157,7 +188,10 @@ describe("runDemo", () => {
       getCurrentUrl: async () => "https://news.ycombinator.com/",
       getTitle: async () => "Hacker News",
       getHttpStatus: async () => 200,
-      executeScript: async <T>(script: string, args: unknown[] = []): Promise<T> => {
+      executeScript: async <T>(
+        script: string,
+        args: unknown[] = [],
+      ): Promise<T> => {
         if (script.includes("window.scrollTo")) {
           events.push(`scroll:${String(args[0])}`);
         }
@@ -242,14 +276,23 @@ describe("runDemo", () => {
     let launched = false;
 
     await expect(
-      runDemo(parseDemoArgs(["demo", "--host", "news.ycombinator.com", "--format", "webp"]), {
-        rootDir,
-        checkFfmpeg: async () => false,
-        launchWebDriver: async () => {
-          launched = true;
-          throw new Error("should not launch");
+      runDemo(
+        parseDemoArgs([
+          "demo",
+          "--host",
+          "news.ycombinator.com",
+          "--format",
+          "webp",
+        ]),
+        {
+          rootDir,
+          checkFfmpeg: async () => false,
+          launchWebDriver: async () => {
+            launched = true;
+            throw new Error("should not launch");
+          },
         },
-      }),
+      ),
     ).rejects.toThrow(/ffmpeg is required for --format webp/);
     expect(launched).toBe(false);
   });
@@ -299,7 +342,10 @@ describe("runDemo", () => {
         }),
         prepareSession: () => session,
         launchWebDriver: async () => fakeDriver,
-        verifyCanary: async () => ({ canaryMs: 10, observedColor: "rgb(255, 0, 128)" }),
+        verifyCanary: async () => ({
+          canaryMs: 10,
+          observedColor: "rgb(255, 0, 128)",
+        }),
         checkFfmpeg: async () => true,
         encodeWebp: async (framesDir, outputPath) => {
           encodedOutputPath = outputPath;
@@ -360,7 +406,10 @@ describe("runDemo", () => {
           }),
           prepareSession: () => session,
           launchWebDriver: async () => fakeDriver,
-          verifyCanary: async () => ({ canaryMs: 5, observedColor: "rgb(255, 0, 128)" }),
+          verifyCanary: async () => ({
+            canaryMs: 5,
+            observedColor: "rgb(255, 0, 128)",
+          }),
           sleep: async () => {},
         },
       ),
@@ -391,6 +440,8 @@ describe("runDemo", () => {
         ]),
         { rootDir },
       ),
-    ).rejects.toThrow(/Target label 'nonexistent' not found.*Available labels: hn-frontpage, hn-algolia/);
+    ).rejects.toThrow(
+      /Target label 'nonexistent' not found.*Available labels: hn-frontpage, hn-algolia/,
+    );
   });
 });

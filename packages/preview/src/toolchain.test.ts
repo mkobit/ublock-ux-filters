@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type BrowserManifest,
   computeFileSha256,
   ensureToolchain,
   resolveCacheDir,
-  type BrowserManifest,
 } from "./toolchain.ts";
 
 const tempRoots: string[] = [];
@@ -49,18 +57,38 @@ async function createFakeToolchainArtifacts(workDir: string): Promise<{
 }> {
   const firefoxSrc = join(workDir, "src-firefox");
   mkdirSync(join(firefoxSrc, "firefox"), { recursive: true });
-  writeFileSync(join(firefoxSrc, "firefox", "firefox"), "#!/bin/sh\necho firefox\n", { mode: 0o755 });
+  writeFileSync(
+    join(firefoxSrc, "firefox", "firefox"),
+    "#!/bin/sh\necho firefox\n",
+    { mode: 0o755 },
+  );
   const firefoxTar = join(workDir, "firefox.tar.xz");
-  const ffRes = Bun.spawnSync(["tar", "-cJf", firefoxTar, "-C", firefoxSrc, "firefox"]);
+  const ffRes = Bun.spawnSync([
+    "tar",
+    "-cJf",
+    firefoxTar,
+    "-C",
+    firefoxSrc,
+    "firefox",
+  ]);
   if (ffRes.exitCode !== 0) {
     throw new Error("Failed to create test firefox.tar.xz");
   }
 
   const gdSrc = join(workDir, "src-gd");
   mkdirSync(gdSrc, { recursive: true });
-  writeFileSync(join(gdSrc, "geckodriver"), "#!/bin/sh\necho geckodriver\n", { mode: 0o755 });
+  writeFileSync(join(gdSrc, "geckodriver"), "#!/bin/sh\necho geckodriver\n", {
+    mode: 0o755,
+  });
   const gdTar = join(workDir, "geckodriver.tar.gz");
-  const gdRes = Bun.spawnSync(["tar", "-czf", gdTar, "-C", gdSrc, "geckodriver"]);
+  const gdRes = Bun.spawnSync([
+    "tar",
+    "-czf",
+    gdTar,
+    "-C",
+    gdSrc,
+    "geckodriver",
+  ]);
   if (gdRes.exitCode !== 0) {
     throw new Error("Failed to create test geckodriver.tar.gz");
   }
@@ -110,14 +138,20 @@ describe("toolchain", () => {
     const cacheDir = makeTempDir("ubouf-tc-cache-");
     process.env["UBOUF_CACHE_DIR"] = cacheDir;
 
-    const { manifest, bytesByUrl } = await createFakeToolchainArtifacts(workDir);
+    const { manifest, bytesByUrl } =
+      await createFakeToolchainArtifacts(workDir);
     let fetchCalls = 0;
 
     const first = await ensureToolchain({
       manifest,
       fetchFn: async (input) => {
         fetchCalls += 1;
-        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
         const payload = bytesByUrl.get(url);
         if (!payload) {
           return new Response("Not found", { status: 404 });

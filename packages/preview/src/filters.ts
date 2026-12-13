@@ -1,10 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { composeFragments, orderEntries } from "@ubdf/builder/compiler";
 import type { CompiledEntry, CompiledManifest } from "@ubdf/builder/compiler";
+import { composeFragments, orderEntries } from "@ubdf/builder/compiler";
 import type { CanonicalFilterId, HostMeta } from "@ubdf/schema";
 
-export function compiledFilterPath(distDir: string, host: string, variant: string): string {
+export function compiledFilterPath(
+  distDir: string,
+  host: string,
+  variant: string,
+): string {
   return join(distDir, "raw", host, `${variant}.txt`);
 }
 
@@ -16,7 +20,9 @@ function readCompiledManifest(distDir: string): CompiledManifest | undefined {
   return JSON.parse(readFileSync(manifestPath, "utf8")) as CompiledManifest;
 }
 
-function buildEntriesMap(manifest: CompiledManifest): Map<CanonicalFilterId, CompiledEntry> {
+function buildEntriesMap(
+  manifest: CompiledManifest,
+): Map<CanonicalFilterId, CompiledEntry> {
   const entries = new Map<CanonicalFilterId, CompiledEntry>();
   for (const [id, entry] of Object.entries(manifest.entries)) {
     if (entry !== undefined) {
@@ -30,20 +36,30 @@ type ComposeResult =
   | { ok: true; content: string }
   | { ok: false; missingPath: string };
 
-function tryComposeFromDist(distDir: string, host: string, variant: string): ComposeResult {
+function tryComposeFromDist(
+  distDir: string,
+  host: string,
+  variant: string,
+): ComposeResult {
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
     const entries = buildEntriesMap(manifest);
     const id: CanonicalFilterId = `${host}::${variant}`;
     if (!entries.has(id)) {
-      return { ok: false, missingPath: compiledFilterPath(distDir, host, variant) };
+      return {
+        ok: false,
+        missingPath: compiledFilterPath(distDir, host, variant),
+      };
     }
     const orderedIds = orderEntries([id], entries);
     const fragments = new Map<CanonicalFilterId, string>();
     for (const resolvedId of orderedIds) {
       const entry = entries.get(resolvedId);
       if (!entry) {
-        return { ok: false, missingPath: compiledFilterPath(distDir, host, variant) };
+        return {
+          ok: false,
+          missingPath: compiledFilterPath(distDir, host, variant),
+        };
       }
       const fragmentPath = join(distDir, entry.fragmentPath);
       if (!existsSync(fragmentPath)) {
@@ -53,7 +69,10 @@ function tryComposeFromDist(distDir: string, host: string, variant: string): Com
     }
     return {
       ok: true,
-      content: composeFragments(orderedIds, (resolvedId) => fragments.get(resolvedId)!),
+      content: composeFragments(
+        orderedIds,
+        (resolvedId) => fragments.get(resolvedId)!,
+      ),
     };
   }
 
@@ -67,10 +86,16 @@ function tryComposeFromDist(distDir: string, host: string, variant: string): Com
 /**
  * Loads composed filter rules for `host::variant` in subscription composition order.
  */
-export function loadComposedVariantRules(distDir: string, host: string, variant: string): string {
+export function loadComposedVariantRules(
+  distDir: string,
+  host: string,
+  variant: string,
+): string {
   const result = tryComposeFromDist(distDir, host, variant);
   if (!result.ok) {
-    throw new Error(`Compiled filter not found at ${result.missingPath} after build`);
+    throw new Error(
+      `Compiled filter not found at ${result.missingPath} after build`,
+    );
   }
   return result.content;
 }

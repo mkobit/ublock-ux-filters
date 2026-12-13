@@ -32,7 +32,9 @@ export interface BrowserSession {
   profileDir: string;
   env: Record<string, string>;
   keepProfile: boolean;
-  trackChild: (proc: { kill: (signal?: number | NodeJS.Signals) => void }) => void;
+  trackChild: (proc: {
+    kill: (signal?: number | NodeJS.Signals) => void;
+  }) => void;
   cleanup: () => void;
 }
 
@@ -107,7 +109,10 @@ export function buildUserJsContent(): string {
   ].join("\n");
 }
 
-export function buildPoliciesJson(uboXpiPath: string, userFilters: string): string {
+export function buildPoliciesJson(
+  uboXpiPath: string,
+  userFilters: string,
+): string {
   const policies = {
     policies: {
       Extensions: {
@@ -176,7 +181,9 @@ export function prepareSession(options: PrepareSessionOptions): BrowserSession {
   }
 
   const env = buildSanitizedEnv();
-  const children = new Set<{ kill: (signal?: number | NodeJS.Signals) => void }>();
+  const children = new Set<{
+    kill: (signal?: number | NodeJS.Signals) => void;
+  }>();
   let cleaned = false;
 
   const cleanup = (): void => {

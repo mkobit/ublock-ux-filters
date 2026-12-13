@@ -1,4 +1,5 @@
 ---
+
 name: filter-authoring
 description: Workflow for adding or updating uBlock Origin filter hosts and variants in this repository. Use when creating a .ubo fragment, editing filter.toml, adding a host workspace package, updating set membership, or validating filter builds.
 ---

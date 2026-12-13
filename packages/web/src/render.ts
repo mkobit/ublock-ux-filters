@@ -64,7 +64,11 @@ export function normalizeBaseUrl(baseUrl: string): string {
   return new URL(withSlash).toString();
 }
 
-export function buildSubscribeHref(relativePath: string, title: string, baseUrl?: string): string {
+export function buildSubscribeHref(
+  relativePath: string,
+  title: string,
+  baseUrl?: string,
+): string {
   const effectiveBase = baseUrl ? normalizeBaseUrl(baseUrl) : FALLBACK_BASE_URL;
   const locationUrl = new URL(relativePath, effectiveBase).toString();
   return `abp:subscribe?location=${encodeURIComponent(locationUrl)}&title=${encodeURIComponent(title)}`;
@@ -83,7 +87,8 @@ function collectTags(variants: readonly VariantCatalogItem[]): string[] {
 function renderSetCard(set: ManifestSet, baseUrl?: string): string {
   const title = `uBlock UX filters: ${set.name}`;
   const subscribeHref = buildSubscribeHref(set.setPath, title, baseUrl);
-  const memberLabel = set.members.length === 1 ? "1 filter" : `${set.members.length} filters`;
+  const memberLabel =
+    set.members.length === 1 ? "1 filter" : `${set.members.length} filters`;
   return [
     `<article class="card set-card">`,
     `  <div class="card-header">`,
@@ -100,31 +105,39 @@ function renderSetCard(set: ManifestSet, baseUrl?: string): string {
   ].join("\n");
 }
 
-function renderAssetGallery(assets: readonly string[], displayName: string): string {
+function renderAssetGallery(
+  assets: readonly string[],
+  displayName: string,
+): string {
   if (assets.length === 0) return "";
   const images = assets.map((assetPath) => {
     const fileName = assetPath.split("/").pop() ?? assetPath;
     return `    <figure class="asset-item"><img src="${escapeHtml(assetPath)}" alt="${escapeHtml(`${displayName} preview (${fileName})`)}" loading="lazy"></figure>`;
   });
-  return [
-    `  <div class="asset-gallery">`,
-    ...images,
-    `  </div>`,
-  ].join("\n");
+  return [`  <div class="asset-gallery">`, ...images, `  </div>`].join("\n");
 }
 
 function renderVariantCard(item: VariantCatalogItem, baseUrl?: string): string {
   const { entry, displayName, isDefault, rulesText, assets } = item;
   const title = `${displayName} (${entry.variant})`;
   const subscribeHref = buildSubscribeHref(entry.fragmentPath, title, baseUrl);
-  const ruleLabel = entry.ruleCount === 1 ? "1 rule" : `${entry.ruleCount} rules`;
-  const searchBlob = [displayName, entry.host, entry.variant, entry.description, ...entry.tags]
+  const ruleLabel =
+    entry.ruleCount === 1 ? "1 rule" : `${entry.ruleCount} rules`;
+  const searchBlob = [
+    displayName,
+    entry.host,
+    entry.variant,
+    entry.description,
+    ...entry.tags,
+  ]
     .join(" ")
     .toLowerCase();
   const tagsHtml = entry.tags
     .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
     .join("");
-  const defaultBadge = isDefault ? `<span class="badge badge-accent">Default</span>` : "";
+  const defaultBadge = isDefault
+    ? `<span class="badge badge-accent">Default</span>`
+    : "";
 
   return [
     `<article class="card variant-card" data-entry-id="${escapeHtml(entry.id)}" data-host="${escapeHtml(entry.host)}" data-variant="${escapeHtml(entry.variant)}" data-tags="${escapeHtml(entry.tags.join(","))}" data-search="${escapeHtml(searchBlob)}">`,
@@ -159,24 +172,29 @@ function renderVariantCard(item: VariantCatalogItem, baseUrl?: string): string {
 
 export function renderHtml(input: RenderCatalogInput): string {
   const { manifest, variants, baseUrl } = input;
-  const sets = Object.values(manifest.sets).sort((left, right) => left.name.localeCompare(right.name));
+  const sets = Object.values(manifest.sets).sort((left, right) =>
+    left.name.localeCompare(right.name),
+  );
   const tags = collectTags(variants);
   const normalizedBaseUrl = baseUrl ? normalizeBaseUrl(baseUrl) : "";
 
   const tagButtons = [
     `<button type="button" class="tag-filter is-active" data-tag="" aria-pressed="true">All</button>`,
     ...tags.map(
-      (tag) => `<button type="button" class="tag-filter" data-tag="${escapeHtml(tag)}" aria-pressed="false">${escapeHtml(tag)}</button>`,
+      (tag) =>
+        `<button type="button" class="tag-filter" data-tag="${escapeHtml(tag)}" aria-pressed="false">${escapeHtml(tag)}</button>`,
     ),
   ].join("\n        ");
 
-  const setsHtml = sets.length > 0
-    ? sets.map((set) => renderSetCard(set, baseUrl)).join("\n")
-    : `<p class="empty-state">No subscription sets available.</p>`;
+  const setsHtml =
+    sets.length > 0
+      ? sets.map((set) => renderSetCard(set, baseUrl)).join("\n")
+      : `<p class="empty-state">No subscription sets available.</p>`;
 
-  const variantsHtml = variants.length > 0
-    ? variants.map((item) => renderVariantCard(item, baseUrl)).join("\n")
-    : `<p class="empty-state">No filter variants available.</p>`;
+  const variantsHtml =
+    variants.length > 0
+      ? variants.map((item) => renderVariantCard(item, baseUrl)).join("\n")
+      : `<p class="empty-state">No filter variants available.</p>`;
 
   return `<!DOCTYPE html>
 <html lang="en"${normalizedBaseUrl ? ` data-base-url="${escapeHtml(normalizedBaseUrl)}"` : ""}>

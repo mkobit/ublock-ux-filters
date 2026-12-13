@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compileWorkspace } from "@ubdf/builder/compiler";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
-import { CANARY_RULE } from "./canary.ts";
+import { compileWorkspace } from "@ubdf/builder/compiler";
 import type { HostMeta } from "@ubdf/schema";
-import { CaptureFailureError } from "./webdriver.ts";
+import { CANARY_RULE } from "./canary.ts";
+import type { CaptureDependencies, PreviewDependencies } from "./cli.ts";
 import {
   loadPreviewConfig,
   parseCaptureArgs,
@@ -16,8 +23,8 @@ import {
   runCli,
   runPreview,
 } from "./cli.ts";
-import type { CaptureDependencies, PreviewDependencies } from "./cli.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
+import { CaptureFailureError } from "./webdriver.ts";
 
 const tempDirs: string[] = [];
 
@@ -38,7 +45,9 @@ afterEach(() => {
 
 describe("parsePreviewArgs", () => {
   test("parses required --host flag with defaults", () => {
-    expect(parsePreviewArgs(["preview", "--host", "news.ycombinator.com"])).toEqual({
+    expect(
+      parsePreviewArgs(["preview", "--host", "news.ycombinator.com"]),
+    ).toEqual({
       command: "preview",
       host: "news.ycombinator.com",
       keepProfile: false,
@@ -65,28 +74,48 @@ describe("parsePreviewArgs", () => {
 
   test("rejects missing or unknown subcommand", () => {
     expect(() => parsePreviewArgs([])).toThrow(/Usage: preview/);
-    expect(() => parsePreviewArgs(["capture", "--host", "ebay.com"])).toThrow(/Usage: preview/);
+    expect(() => parsePreviewArgs(["capture", "--host", "ebay.com"])).toThrow(
+      /Usage: preview/,
+    );
   });
 
   test("rejects missing --host, missing values, duplicate flags, and unknown flags", () => {
     expect(() => parsePreviewArgs(["preview"])).toThrow(/Usage: preview/);
-    expect(() => parsePreviewArgs(["preview", "--host"])).toThrow(/Usage: preview/);
-    expect(() => parsePreviewArgs(["preview", "--host", "--keep-profile"])).toThrow(/Usage: preview/);
-    expect(() => parsePreviewArgs(["preview", "--host", "ebay.com", "--variant"])).toThrow(
+    expect(() => parsePreviewArgs(["preview", "--host"])).toThrow(
       /Usage: preview/,
     );
+    expect(() =>
+      parsePreviewArgs(["preview", "--host", "--keep-profile"]),
+    ).toThrow(/Usage: preview/);
+    expect(() =>
+      parsePreviewArgs(["preview", "--host", "ebay.com", "--variant"]),
+    ).toThrow(/Usage: preview/);
     expect(() =>
       parsePreviewArgs(["preview", "--host", "a.com", "--host", "b.com"]),
     ).toThrow(/Usage: preview/);
     expect(() =>
-      parsePreviewArgs(["preview", "--host", "a.com", "--variant", "x", "--variant", "y"]),
+      parsePreviewArgs([
+        "preview",
+        "--host",
+        "a.com",
+        "--variant",
+        "x",
+        "--variant",
+        "y",
+      ]),
     ).toThrow(/Usage: preview/);
     expect(() =>
-      parsePreviewArgs(["preview", "--host", "a.com", "--keep-profile", "--keep-profile"]),
+      parsePreviewArgs([
+        "preview",
+        "--host",
+        "a.com",
+        "--keep-profile",
+        "--keep-profile",
+      ]),
     ).toThrow(/Usage: preview/);
-    expect(() => parsePreviewArgs(["preview", "--host", "a.com", "--unknown"])).toThrow(
-      /Usage: preview/,
-    );
+    expect(() =>
+      parsePreviewArgs(["preview", "--host", "a.com", "--unknown"]),
+    ).toThrow(/Usage: preview/);
   });
 });
 
@@ -112,7 +141,9 @@ describe("resolveVariantName", () => {
   });
 
   test("falls back to default_variant when omitted", () => {
-    expect(resolveVariantName({ ...baseMeta, default_variant: "alpha" })).toBe("alpha");
+    expect(resolveVariantName({ ...baseMeta, default_variant: "alpha" })).toBe(
+      "alpha",
+    );
   });
 
   test("falls back to sole variant when default_variant is omitted", () => {
@@ -235,7 +266,11 @@ label = "two"
     if (writeCompiled) {
       const distDir = join(rootDir, "dist", "raw", "example.com");
       mkdirSync(distDir, { recursive: true });
-      writeFileSync(join(distDir, "dark.txt"), "example.com##body:style(color: #fff)\n", "utf8");
+      writeFileSync(
+        join(distDir, "dark.txt"),
+        "example.com##body:style(color: #fff)\n",
+        "utf8",
+      );
     }
   }
 
@@ -245,7 +280,9 @@ label = "two"
 
     const events: string[] = [];
     let capturedSessionOptions: PrepareSessionOptions | undefined;
-    let capturedSpawn: { bin: string; args: string[]; env: Record<string, string> } | undefined;
+    let capturedSpawn:
+      | { bin: string; args: string[]; env: Record<string, string> }
+      | undefined;
 
     const fakeSession: BrowserSession = {
       tmpDir: "/tmp/ubouf-session-test",
@@ -352,7 +389,10 @@ label = "two"
     };
 
     await expect(
-      runPreview({ command: "preview", host: "example.com", keepProfile: false }, deps),
+      runPreview(
+        { command: "preview", host: "example.com", keepProfile: false },
+        deps,
+      ),
     ).rejects.toThrow(/Firefox exited with code 1/);
     expect(cleaned).toBe(true);
   });
@@ -376,7 +416,10 @@ label = "two"
     };
 
     await expect(
-      runPreview({ command: "preview", host: "example.com", keepProfile: false }, deps),
+      runPreview(
+        { command: "preview", host: "example.com", keepProfile: false },
+        deps,
+      ),
     ).rejects.toThrow(/Compiled filter not found/);
     expect(toolchainCalled).toBe(false);
   });
@@ -415,10 +458,18 @@ describe("parseCaptureArgs", () => {
   });
 
   test("rejects --variant without --host, duplicate flags, and unknown flags", () => {
-    expect(() => parseCaptureArgs(["capture", "--variant", "dark"])).toThrow(/Usage: capture/);
-    expect(() => parseCaptureArgs(["capture", "--ci", "--ci"])).toThrow(/Usage: capture/);
-    expect(() => parseCaptureArgs(["capture", "--base-ref"])).toThrow(/Usage: capture/);
-    expect(() => parseCaptureArgs(["capture", "--unknown"])).toThrow(/Usage: capture/);
+    expect(() => parseCaptureArgs(["capture", "--variant", "dark"])).toThrow(
+      /Usage: capture/,
+    );
+    expect(() => parseCaptureArgs(["capture", "--ci", "--ci"])).toThrow(
+      /Usage: capture/,
+    );
+    expect(() => parseCaptureArgs(["capture", "--base-ref"])).toThrow(
+      /Usage: capture/,
+    );
+    expect(() => parseCaptureArgs(["capture", "--unknown"])).toThrow(
+      /Usage: capture/,
+    );
   });
 });
 
@@ -496,7 +547,10 @@ wait_for = "#main"
         modesSeen.push(opts.mode);
         return makeFakeSession();
       },
-      verifyCanary: async () => ({ canaryMs: 120, observedColor: "rgb(255, 0, 128)" }),
+      verifyCanary: async () => ({
+        canaryMs: 120,
+        observedColor: "rgb(255, 0, 128)",
+      }),
       launchWebDriver: async () => ({
         navigate: async () => {},
         getCurrentUrl: async () => "https://example.com/",
@@ -532,10 +586,18 @@ wait_for = "#main"
     ]);
     expect(existsSync(join(outDir, "report.json"))).toBe(true);
     expect(existsSync(join(outDir, "index.html"))).toBe(true);
-    expect(existsSync(join(outDir, "example.com", "dark", "home", "raw.png"))).toBe(true);
-    expect(existsSync(join(outDir, "example.com", "dark", "home", "base.png"))).toBe(true);
-    expect(existsSync(join(outDir, "example.com", "dark", "home", "pr.png"))).toBe(true);
-    expect(readFileSync(summaryPath, "utf8")).toContain("| example.com | dark | home | captured | raw, base, pr | OK |");
+    expect(
+      existsSync(join(outDir, "example.com", "dark", "home", "raw.png")),
+    ).toBe(true);
+    expect(
+      existsSync(join(outDir, "example.com", "dark", "home", "base.png")),
+    ).toBe(true);
+    expect(
+      existsSync(join(outDir, "example.com", "dark", "home", "pr.png")),
+    ).toBe(true);
+    expect(readFileSync(summaryPath, "utf8")).toContain(
+      "| example.com | dark | home | captured | raw, base, pr | OK |",
+    );
   });
 
   test("records UBO_LOAD_ERROR, writes report, and exits non-zero", async () => {
@@ -599,13 +661,21 @@ describe("included rules composition in preview and capture", () => {
     async lint(filePath, content) {
       const ruleCount = content
         .split("\n")
-        .filter((line) => line.trim() !== "" && !line.startsWith("!") && !line.startsWith("["))
-        .length;
+        .filter(
+          (line) =>
+            line.trim() !== "" &&
+            !line.startsWith("!") &&
+            !line.startsWith("["),
+        ).length;
       return { filePath, ruleCount, errors: [] };
     },
   };
 
-  function writeMultiHostWorkspace(rootDir: string, sharedRule: string, appRule: string): void {
+  function writeMultiHostWorkspace(
+    rootDir: string,
+    sharedRule: string,
+    appRule: string,
+  ): void {
     const sharedDir = join(rootDir, "filters", "shared.example");
     mkdirSync(sharedDir, { recursive: true });
     writeFileSync(
@@ -671,7 +741,11 @@ include = ["app.example::dark"]
 
   test("runPreview loads included rules from another host in subscription composition order", async () => {
     const rootDir = createTempWorkspace();
-    writeMultiHostWorkspace(rootDir, "shared.example##.shared-banner", "app.example##body:style(color: #fff)");
+    writeMultiHostWorkspace(
+      rootDir,
+      "shared.example##.shared-banner",
+      "app.example##body:style(color: #fff)",
+    );
 
     let capturedUserFilters: string | undefined;
     const deps: PreviewDependencies = {
@@ -711,26 +785,57 @@ include = ["app.example::dark"]
       }),
     };
 
-    await runPreview({ command: "preview", host: "app.example", variant: "dark", keepProfile: false }, deps);
+    await runPreview(
+      {
+        command: "preview",
+        host: "app.example",
+        variant: "dark",
+        keepProfile: false,
+      },
+      deps,
+    );
 
-    const setContent = readFileSync(join(rootDir, "dist", "sets", "app.txt"), "utf8");
+    const setContent = readFileSync(
+      join(rootDir, "dist", "sets", "app.txt"),
+      "utf8",
+    );
     const setBody = setContent.slice(setContent.indexOf("\n\n") + 2);
-    expect(capturedUserFilters).toBe("shared.example##.shared-banner\napp.example##body:style(color: #fff)\n");
+    expect(capturedUserFilters).toBe(
+      "shared.example##.shared-banner\napp.example##body:style(color: #fff)\n",
+    );
     expect(capturedUserFilters).toBe(setBody);
   });
 
   test("runCapture loads included rules in subscription composition order for base and pr passes", async () => {
     const headRoot = createTempWorkspace();
     const baseRoot = createTempWorkspace();
-    writeMultiHostWorkspace(headRoot, "shared.example##.shared-v2", "app.example##body:style(color: #fff)");
-    writeMultiHostWorkspace(baseRoot, "shared.example##.shared-v1", "app.example##body:style(color: #fff)");
+    writeMultiHostWorkspace(
+      headRoot,
+      "shared.example##.shared-v2",
+      "app.example##body:style(color: #fff)",
+    );
+    writeMultiHostWorkspace(
+      baseRoot,
+      "shared.example##.shared-v1",
+      "app.example##body:style(color: #fff)",
+    );
 
     await compileWorkspace(
-      { rootDir: headRoot, outDir: "dist", gitSha: "head", homepageUrl: "https://example.org" },
+      {
+        rootDir: headRoot,
+        outDir: "dist",
+        gitSha: "head",
+        homepageUrl: "https://example.org",
+      },
       testAdapter,
     );
     await compileWorkspace(
-      { rootDir: baseRoot, outDir: "dist", gitSha: "base", homepageUrl: "https://example.org" },
+      {
+        rootDir: baseRoot,
+        outDir: "dist",
+        gitSha: "base",
+        homepageUrl: "https://example.org",
+      },
       testAdapter,
     );
 
@@ -753,7 +858,9 @@ include = ["app.example::dark"]
       prepareSession: (opts) => {
         userFiltersByMode.push({
           mode: opts.mode,
-          ...(opts.userFilters !== undefined ? { userFilters: opts.userFilters } : {}),
+          ...(opts.userFilters !== undefined
+            ? { userFilters: opts.userFilters }
+            : {}),
         });
         return {
           tmpDir: "/tmp/ubouf-capture-test",
@@ -766,7 +873,10 @@ include = ["app.example::dark"]
           cleanup: () => {},
         };
       },
-      verifyCanary: async () => ({ canaryMs: 100, observedColor: "rgb(255, 0, 128)" }),
+      verifyCanary: async () => ({
+        canaryMs: 100,
+        observedColor: "rgb(255, 0, 128)",
+      }),
       launchWebDriver: async () => ({
         navigate: async () => {},
         getCurrentUrl: async () => "https://app.example/",
@@ -781,9 +891,17 @@ include = ["app.example::dark"]
 
     await runCli(["capture", "--base-ref", "main", "--ci"], deps);
 
-    const baseSetContent = readFileSync(join(baseRoot, "dist", "sets", "app.txt"), "utf8");
-    const baseSetBody = baseSetContent.slice(baseSetContent.indexOf("\n\n") + 2);
-    const prSetContent = readFileSync(join(headRoot, "dist", "sets", "app.txt"), "utf8");
+    const baseSetContent = readFileSync(
+      join(baseRoot, "dist", "sets", "app.txt"),
+      "utf8",
+    );
+    const baseSetBody = baseSetContent.slice(
+      baseSetContent.indexOf("\n\n") + 2,
+    );
+    const prSetContent = readFileSync(
+      join(headRoot, "dist", "sets", "app.txt"),
+      "utf8",
+    );
     const prSetBody = prSetContent.slice(prSetContent.indexOf("\n\n") + 2);
 
     expect(userFiltersByMode).toEqual([

@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -7,7 +8,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  copyFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -38,10 +38,15 @@ export interface EnsureToolchainOptions {
   fetchFn?: FetchFn;
 }
 
-const DEFAULT_MANIFEST_URL = new URL("../browser-manifest.json", import.meta.url);
+const DEFAULT_MANIFEST_URL = new URL(
+  "../browser-manifest.json",
+  import.meta.url,
+);
 
 export function loadBrowserManifest(): BrowserManifest {
-  return JSON.parse(readFileSync(DEFAULT_MANIFEST_URL, "utf8")) as BrowserManifest;
+  return JSON.parse(
+    readFileSync(DEFAULT_MANIFEST_URL, "utf8"),
+  ) as BrowserManifest;
 }
 
 export function resolveCacheDir(override?: string): string {
@@ -64,7 +69,11 @@ export async function computeFileSha256(filePath: string): Promise<string> {
   return hasher.digest("hex");
 }
 
-async function verifyFileSha256(filePath: string, expectedSha256: string, label: string): Promise<void> {
+async function verifyFileSha256(
+  filePath: string,
+  expectedSha256: string,
+  label: string,
+): Promise<void> {
   const actual = await computeFileSha256(filePath);
   if (actual.toLowerCase() !== expectedSha256.toLowerCase()) {
     throw new Error(
@@ -89,7 +98,9 @@ async function ensureDownloaded(
   try {
     const response = await fetchFn(artifact.url);
     if (!response.ok) {
-      throw new Error(`Failed to download ${label} from ${artifact.url}: HTTP ${response.status}`);
+      throw new Error(
+        `Failed to download ${label} from ${artifact.url}: HTTP ${response.status}`,
+      );
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     await Bun.write(tmpPath, bytes);
@@ -144,7 +155,9 @@ function extractTarArchive(
     });
     if (result.exitCode !== 0) {
       const stderr = new TextDecoder().decode(result.stderr).trim();
-      throw new Error(`Failed to extract ${label} (${archivePath}): ${stderr || `exit ${result.exitCode}`}`);
+      throw new Error(
+        `Failed to extract ${label} (${archivePath}): ${stderr || `exit ${result.exitCode}`}`,
+      );
     }
 
     setReadOnlyRecursive(stagingDir);
@@ -155,18 +168,28 @@ function extractTarArchive(
   }
 }
 
-export async function ensureToolchain(options: EnsureToolchainOptions = {}): Promise<ToolchainPaths> {
+export async function ensureToolchain(
+  options: EnsureToolchainOptions = {},
+): Promise<ToolchainPaths> {
   const manifest = options.manifest ?? loadBrowserManifest();
   const cacheRoot = resolveCacheDir(options.cacheDir);
   const downloadsDir = join(cacheRoot, "downloads");
   const fetchFn = options.fetchFn ?? fetch;
 
-  const firefoxArchive = join(downloadsDir, `firefox-${manifest.firefox.version}.tar.xz`);
+  const firefoxArchive = join(
+    downloadsDir,
+    `firefox-${manifest.firefox.version}.tar.xz`,
+  );
   const firefoxDir = join(cacheRoot, `firefox-${manifest.firefox.version}`);
   const firefoxBin = join(firefoxDir, "firefox");
 
   if (!existsSync(firefoxBin)) {
-    await ensureDownloaded(manifest.firefox, firefoxArchive, "Firefox", fetchFn);
+    await ensureDownloaded(
+      manifest.firefox,
+      firefoxArchive,
+      "Firefox",
+      fetchFn,
+    );
     extractTarArchive(firefoxArchive, firefoxDir, 1, "Firefox");
   } else if (existsSync(firefoxArchive)) {
     await verifyFileSha256(firefoxArchive, manifest.firefox.sha256, "Firefox");
@@ -176,25 +199,48 @@ export async function ensureToolchain(options: EnsureToolchainOptions = {}): Pro
     downloadsDir,
     `geckodriver-v${manifest.geckodriver.version}-linux64.tar.gz`,
   );
-  const geckodriverDir = join(cacheRoot, `geckodriver-${manifest.geckodriver.version}`);
+  const geckodriverDir = join(
+    cacheRoot,
+    `geckodriver-${manifest.geckodriver.version}`,
+  );
   const geckodriverBin = join(geckodriverDir, "geckodriver");
 
   if (!existsSync(geckodriverBin)) {
-    await ensureDownloaded(manifest.geckodriver, geckodriverArchive, "geckodriver", fetchFn);
+    await ensureDownloaded(
+      manifest.geckodriver,
+      geckodriverArchive,
+      "geckodriver",
+      fetchFn,
+    );
     extractTarArchive(geckodriverArchive, geckodriverDir, 0, "geckodriver");
   } else if (existsSync(geckodriverArchive)) {
-    await verifyFileSha256(geckodriverArchive, manifest.geckodriver.sha256, "geckodriver");
+    await verifyFileSha256(
+      geckodriverArchive,
+      manifest.geckodriver.sha256,
+      "geckodriver",
+    );
   }
 
   const uboDownload = join(
     downloadsDir,
     `uBlock0_${manifest.ublockOrigin.version}.firefox.signed.xpi`,
   );
-  const uboDir = join(cacheRoot, `ublock-origin-${manifest.ublockOrigin.version}`);
-  const uboXpiPath = join(uboDir, `uBlock0_${manifest.ublockOrigin.version}.firefox.signed.xpi`);
+  const uboDir = join(
+    cacheRoot,
+    `ublock-origin-${manifest.ublockOrigin.version}`,
+  );
+  const uboXpiPath = join(
+    uboDir,
+    `uBlock0_${manifest.ublockOrigin.version}.firefox.signed.xpi`,
+  );
 
   if (!existsSync(uboXpiPath)) {
-    await ensureDownloaded(manifest.ublockOrigin, uboDownload, "uBlock Origin XPI", fetchFn);
+    await ensureDownloaded(
+      manifest.ublockOrigin,
+      uboDownload,
+      "uBlock Origin XPI",
+      fetchFn,
+    );
     mkdirSync(uboDir, { recursive: true });
     const tmpXpi = `${uboXpiPath}.tmp-${process.pid}-${Date.now()}`;
     try {
@@ -207,7 +253,11 @@ export async function ensureToolchain(options: EnsureToolchainOptions = {}): Pro
       throw error;
     }
   } else {
-    await verifyFileSha256(uboXpiPath, manifest.ublockOrigin.sha256, "uBlock Origin XPI");
+    await verifyFileSha256(
+      uboXpiPath,
+      manifest.ublockOrigin.sha256,
+      "uBlock Origin XPI",
+    );
   }
 
   return {

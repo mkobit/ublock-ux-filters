@@ -3,8 +3,8 @@ import { lstat, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileWorkspace, lintWorkspace } from "./compiler.ts";
 import type { FilterParserAdapter, LintOptions } from "./compiler.ts";
+import { compileWorkspace, lintWorkspace } from "./compiler.ts";
 import { aglintAdapter } from "./parser-adapter.ts";
 
 const adapter: FilterParserAdapter = {
@@ -12,7 +12,9 @@ const adapter: FilterParserAdapter = {
     return {
       filePath,
       ruleCount: 1,
-      errors: content.includes("BROKEN") ? [{ line: 1, rule: "syntax", message: "Invalid rule" }] : [],
+      errors: content.includes("BROKEN")
+        ? [{ line: 1, rule: "syntax", message: "Invalid rule" }]
+        : [],
     };
   },
 };
@@ -27,7 +29,9 @@ async function fixture(run: (root: string) => Promise<void>) {
 }
 
 async function writeHost(root: string, host: string, extra = "") {
-  await Bun.write(join(root, "filters", host, "filter.toml"), `
+  await Bun.write(
+    join(root, "filters", host, "filter.toml"),
+    `
 host = "${host}"
 display_name = "${host}"
 allowed_domains = ["${host}"]
@@ -37,26 +41,39 @@ file = "dark.ubo"
 description = "Dark theme"
 tags = ["dark-mode"]
 ${extra}
-`);
-  await Bun.write(join(root, "filters", host, "dark.ubo"), `${host}##html:style(color: black;)\n`);
+`,
+  );
+  await Bun.write(
+    join(root, "filters", host, "dark.ubo"),
+    `${host}##html:style(color: black;)\n`,
+  );
 }
 
 async function writeSet(root: string, name: string, mode: string, extra = "") {
-  await Bun.write(join(root, "sets", `${name}.toml`), `
+  await Bun.write(
+    join(root, "sets", `${name}.toml`),
+    `
 name = "${name}"
 description = "A subscription list"
 mode = "${mode}"
 ${extra}
-`);
+`,
+  );
 }
 
 function build(rootDir: string, outDir = "dist") {
-  return compileWorkspace({ rootDir, outDir, gitSha: "demo", homepageUrl: "https://example.org" }, adapter);
+  return compileWorkspace(
+    { rootDir, outDir, gitSha: "demo", homepageUrl: "https://example.org" },
+    adapter,
+  );
 }
 
 async function filesIn(directory: string) {
   const files = new Map<string, string>();
-  for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
+  for (const entry of await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
     if (entry.isFile()) {
       const path = join(entry.parentPath, entry.name);
       files.set(path.slice(directory.length + 1), await Bun.file(path).text());
@@ -89,19 +106,35 @@ test("Reuses validated variants and preserves full-build artifacts after source 
     await compileWorkspace(options, spy);
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    const unchangedBefore = await lstat(join(root, "incremental/raw/b.example/dark.txt"));
-    const changedBefore = await lstat(join(root, "incremental/raw/a.example/dark.txt"));
+    const unchangedBefore = await lstat(
+      join(root, "incremental/raw/b.example/dark.txt"),
+    );
+    const changedBefore = await lstat(
+      join(root, "incremental/raw/a.example/dark.txt"),
+    );
 
-    await Bun.write(join(root, "filters/a.example/dark.ubo"), "a.example##html:style(color: white;)\n");
+    await Bun.write(
+      join(root, "filters/a.example/dark.ubo"),
+      "a.example##html:style(color: white;)\n",
+    );
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(3);
     if (process.platform === "linux") {
-      expect((await lstat(join(root, "incremental/raw/b.example/dark.txt"))).ino).toBe(unchangedBefore.ino);
-      expect((await lstat(join(root, "incremental/raw/a.example/dark.txt"))).ino).not.toBe(changedBefore.ino);
+      expect(
+        (await lstat(join(root, "incremental/raw/b.example/dark.txt"))).ino,
+      ).toBe(unchangedBefore.ino);
+      expect(
+        (await lstat(join(root, "incremental/raw/a.example/dark.txt"))).ino,
+      ).not.toBe(changedBefore.ino);
     }
 
-    await compileWorkspace({ ...options, outDir: "full", incremental: false }, adapter);
-    expect(await filesIn(join(root, "incremental"))).toEqual(await filesIn(join(root, "full")));
+    await compileWorkspace(
+      { ...options, outDir: "full", incremental: false },
+      adapter,
+    );
+    expect(await filesIn(join(root, "incremental"))).toEqual(
+      await filesIn(join(root, "full")),
+    );
   });
 });
 
@@ -128,7 +161,9 @@ test("Rebuilds graph and sets, removes stale artifacts, and invalidates shared i
     };
 
     await compileWorkspace(options, spy);
-    await Bun.write(join(root, "filters/a.example/filter.toml"), `
+    await Bun.write(
+      join(root, "filters/a.example/filter.toml"),
+      `
 host = "a.example"
 display_name = "A example"
 allowed_domains = ["a.example"]
@@ -137,28 +172,41 @@ default_variant = "dark"
 file = "dark.ubo"
 description = "Dark theme"
 tags = ["dark-mode"]
-`);
-    await Bun.write(join(root, "sets/all.toml"), `
+`,
+    );
+    await Bun.write(
+      join(root, "sets/all.toml"),
+      `
 name = "all"
 description = "Changed list"
 mode = "explicit"
 include = ["a.example"]
-`);
+`,
+    );
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    expect((await Bun.file(join(root, "incremental/manifest.json")).json()).sets.all.members)
-      .toEqual(["a.example::dark"]);
+    expect(
+      (await Bun.file(join(root, "incremental/manifest.json")).json()).sets.all
+        .members,
+    ).toEqual(["a.example::dark"]);
 
     await rm(join(root, "filters/b.example"), { recursive: true });
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    expect(await Bun.file(join(root, "incremental/raw/b.example/dark.txt")).exists()).toBe(false);
+    expect(
+      await Bun.file(join(root, "incremental/raw/b.example/dark.txt")).exists(),
+    ).toBe(false);
 
-    await Bun.write(join(root, "tsconfig.json"), "{\"compilerOptions\": {}}\n");
+    await Bun.write(join(root, "tsconfig.json"), '{"compilerOptions": {}}\n');
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(3);
-    await compileWorkspace({ ...options, outDir: "full", incremental: false }, adapter);
-    expect(await filesIn(join(root, "incremental"))).toEqual(await filesIn(join(root, "full")));
+    await compileWorkspace(
+      { ...options, outDir: "full", incremental: false },
+      adapter,
+    );
+    expect(await filesIn(join(root, "incremental"))).toEqual(
+      await filesIn(join(root, "full")),
+    );
   });
 });
 
@@ -194,36 +242,60 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
     await Bun.write(cachePath, `${JSON.stringify(validCache)}\n`);
     await compileWorkspace(options, spy);
     expect(calls).toBe(4);
-    expect((await Bun.file(join(root, "incremental/manifest.json")).json()).entries["a.example::dark"].ruleCount)
-      .toBe(1);
-    expect(await Bun.file(join(root, "incremental/manifest.json")).exists()).toBe(true);
+    expect(
+      (await Bun.file(join(root, "incremental/manifest.json")).json()).entries[
+        "a.example::dark"
+      ].ruleCount,
+    ).toBe(1);
+    expect(
+      await Bun.file(join(root, "incremental/manifest.json")).exists(),
+    ).toBe(true);
   });
 });
 
 test("Builds raw files, a manifest, and each set mode in dependency order", async () => {
   await fixture(async (root) => {
     await writeHost(root, "b.example");
-    await writeHost(root, "a.example", 'includes = ["b.example::dark"]\n[aliases]\nold = "dark"');
+    await writeHost(
+      root,
+      "a.example",
+      'includes = ["b.example::dark"]\n[aliases]\nold = "dark"',
+    );
     await writeSet(root, "all", "all-defaults");
-    await writeSet(root, "dark-mode", "tag", 'tag = "dark-mode"\nexclude = ["a.example"]');
+    await writeSet(
+      root,
+      "dark-mode",
+      "tag",
+      'tag = "dark-mode"\nexclude = ["a.example"]',
+    );
     await writeSet(root, "manual", "explicit", 'include = ["a.example::old"]');
     const manifest = await build(root);
 
     expect(manifest.aliases).toEqual({ "a.example::old": "a.example::dark" });
-    expect(manifest.sets.all?.members).toEqual(["a.example::dark", "b.example::dark"]);
+    expect(manifest.sets.all?.members).toEqual([
+      "a.example::dark",
+      "b.example::dark",
+    ]);
     expect(manifest.sets["dark-mode"]?.members).toEqual(["b.example::dark"]);
     expect(manifest.sets.manual?.members).toEqual(["a.example::dark"]);
-    expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(manifest);
-    expect(await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text())
-      .toBe("a.example##html:style(color: black;)\n");
+    expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(
+      manifest,
+    );
+    expect(
+      await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
+    ).toBe("a.example##html:style(color: black;)\n");
     const list = await Bun.file(join(root, "dist/sets/manual.txt")).text();
     expect(list).toStartWith("! Title:");
     expect(list).toContain("! Expires: 1 day");
-    expect(list).toContain("b.example##html:style(color: black;)\na.example##html:style(color: black;)");
+    expect(list).toContain(
+      "b.example##html:style(color: black;)\na.example##html:style(color: black;)",
+    );
 
     await rm(join(root, "sets/manual.toml"));
     await build(root);
-    expect(await Bun.file(join(root, "dist/sets/manual.txt")).exists()).toBe(false);
+    expect(await Bun.file(join(root, "dist/sets/manual.txt")).exists()).toBe(
+      false,
+    );
   });
 });
 
@@ -233,8 +305,9 @@ test("Keeps existing results when lint fails", async () => {
     await build(root);
     await Bun.write(join(root, "filters/a.example/dark.ubo"), "BROKEN");
     await expect(build(root)).rejects.toMatchObject({ code: "LINT_FAILED" });
-    expect(await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text())
-      .toBe("a.example##html:style(color: black;)\n");
+    expect(
+      await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
+    ).toBe("a.example##html:style(color: black;)\n");
   });
 });
 
@@ -248,13 +321,20 @@ test.each([
   await fixture(async (root) => {
     await writeHost(root, "a.example", extra);
     await expect(build(root)).rejects.toMatchObject({ code });
-    expect(await Bun.file(join(root, "dist/manifest.json")).exists()).toBe(false);
+    expect(await Bun.file(join(root, "dist/manifest.json")).exists()).toBe(
+      false,
+    );
   });
 });
 
 test("Rejects unknown set references", async () => {
   await fixture(async (root) => {
-    await writeSet(root, "manual", "explicit", 'include = ["a.example::missing"]');
+    await writeSet(
+      root,
+      "manual",
+      "explicit",
+      'include = ["a.example::missing"]',
+    );
     await expect(build(root)).rejects.toMatchObject({ code: "INVALID_SET" });
   });
 });
@@ -265,7 +345,9 @@ test("Rejects output outside the workspace or in an unrelated directory", async 
     for (const destination of [".", "../outside", "filters/out", "unrelated"]) {
       await expect(build(root, destination)).rejects.toThrow(/output/i);
     }
-    expect(await Bun.file(join(root, "unrelated/file.txt")).text()).toBe("Keep me");
+    expect(await Bun.file(join(root, "unrelated/file.txt")).text()).toBe(
+      "Keep me",
+    );
   });
 });
 
@@ -274,7 +356,10 @@ test("Rejects source files and output parents reached through symlinks", async (
     await writeHost(root, "a.example");
     await Bun.write(join(root, "outside.ubo"), "Other source");
     await rm(join(root, "filters/a.example/dark.ubo"));
-    await symlink(join(root, "outside.ubo"), join(root, "filters/a.example/dark.ubo"));
+    await symlink(
+      join(root, "outside.ubo"),
+      join(root, "filters/a.example/dark.ubo"),
+    );
     await expect(build(root)).rejects.toThrow(/symbolic link/i);
     await mkdir(join(root, "elsewhere"));
     await symlink(join(root, "elsewhere"), join(root, "linked"));
@@ -289,20 +374,34 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
     await writeHost(rootDir, "c.example");
     await Bun.write(join(rootDir, "filters/c.example/dark.ubo"), "BROKEN");
     await writeSet(rootDir, "all", "all-defaults");
-    const manifest = await compileWorkspace({
-      rootDir, outDir: "dist", gitSha: "demo", homepageUrl: "https://example.org",
-    }, adapter, "a.example");
-    expect(Object.keys(manifest.entries)).toEqual(["a.example::dark", "b.example::dark"]);
+    const manifest = await compileWorkspace(
+      {
+        rootDir,
+        outDir: "dist",
+        gitSha: "demo",
+        homepageUrl: "https://example.org",
+      },
+      adapter,
+      "a.example",
+    );
+    expect(Object.keys(manifest.entries)).toEqual([
+      "a.example::dark",
+      "b.example::dark",
+    ]);
     expect(Object.keys(manifest.hosts)).toEqual(["a.example", "b.example"]);
     expect(manifest.sets).toEqual({});
-    expect(await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists()).toBe(false);
+    expect(
+      await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
+    ).toBe(false);
   });
 });
 
 test("Isolates host builds from unrelated missing fragments while preserving cross-host includes and aliases", async () => {
   await fixture(async (rootDir) => {
     await writeHost(rootDir, "a.example", 'includes = ["old.example::dark"]');
-    await Bun.write(join(rootDir, "filters/b.example/filter.toml"), `
+    await Bun.write(
+      join(rootDir, "filters/b.example/filter.toml"),
+      `
 host = "b.example"
 display_name = "b.example"
 allowed_domains = ["b.example"]
@@ -317,49 +416,100 @@ tags = ["dark-mode"]
 file = "extra.ubo"
 description = "Extra theme"
 tags = []
-`);
-    await Bun.write(join(rootDir, "filters/b.example/dark.ubo"), "b.example##html:style(color: black;)\n");
+`,
+    );
+    await Bun.write(
+      join(rootDir, "filters/b.example/dark.ubo"),
+      "b.example##html:style(color: black;)\n",
+    );
     await writeHost(rootDir, "c.example");
     await rm(join(rootDir, "filters/c.example/dark.ubo"));
 
-    const manifest = await compileWorkspace({
-      rootDir, outDir: "dist", gitSha: "demo", homepageUrl: "https://example.org",
-    }, adapter, "a.example");
+    const manifest = await compileWorkspace(
+      {
+        rootDir,
+        outDir: "dist",
+        gitSha: "demo",
+        homepageUrl: "https://example.org",
+      },
+      adapter,
+      "a.example",
+    );
 
-    expect(Object.keys(manifest.entries)).toEqual(["a.example::dark", "b.example::dark"]);
-    expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual(["b.example::dark"]);
-    expect(manifest.aliases).toEqual({ "old.example::dark": "b.example::dark" });
+    expect(Object.keys(manifest.entries)).toEqual([
+      "a.example::dark",
+      "b.example::dark",
+    ]);
+    expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual([
+      "b.example::dark",
+    ]);
+    expect(manifest.aliases).toEqual({
+      "old.example::dark": "b.example::dark",
+    });
     expect(manifest.hosts["b.example"]?.variants).toEqual(["dark"]);
-    expect(await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists()).toBe(false);
-    expect(await Bun.file(join(rootDir, "dist/raw/b.example/extra.txt")).exists()).toBe(false);
+    expect(
+      await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
+    ).toBe(false);
+    expect(
+      await Bun.file(join(rootDir, "dist/raw/b.example/extra.txt")).exists(),
+    ).toBe(false);
 
     await expect(build(rootDir, "full-dist")).rejects.toThrow(/regular file/i);
   });
 });
 
 test.each([
-  { label: "selected host fragment", missingPath: "filters/a.example/dark.ubo" },
-  { label: "included host fragment", missingPath: "filters/b.example/dark.ubo" },
+  {
+    label: "selected host fragment",
+    missingPath: "filters/a.example/dark.ubo",
+  },
+  {
+    label: "included host fragment",
+    missingPath: "filters/b.example/dark.ubo",
+  },
 ])("Fails host build when $label is missing", async ({ missingPath }) => {
   await fixture(async (rootDir) => {
     await writeHost(rootDir, "a.example", 'includes = ["b.example::dark"]');
     await writeHost(rootDir, "b.example");
     await rm(join(rootDir, missingPath));
 
-    await expect(compileWorkspace({
-      rootDir, outDir: "dist", gitSha: "demo", homepageUrl: "https://example.org",
-    }, adapter, "a.example")).rejects.toThrow(/regular file/i);
+    await expect(
+      compileWorkspace(
+        {
+          rootDir,
+          outDir: "dist",
+          gitSha: "demo",
+          homepageUrl: "https://example.org",
+        },
+        adapter,
+        "a.example",
+      ),
+    ).rejects.toThrow(/regular file/i);
   });
 });
 
 test("Resolves aliases for retired hosts in set selections and includes", async () => {
   await fixture(async (root) => {
     await writeHost(root, "a.example", 'includes = ["old.example::dark"]');
-    await writeHost(root, "b.example", '[aliases]\n"old.example::dark" = "dark"');
-    await writeSet(root, "manual", "explicit", 'include = ["old.example::dark", "a.example"]');
+    await writeHost(
+      root,
+      "b.example",
+      '[aliases]\n"old.example::dark" = "dark"',
+    );
+    await writeSet(
+      root,
+      "manual",
+      "explicit",
+      'include = ["old.example::dark", "a.example"]',
+    );
     const manifest = await build(root);
-    expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual(["b.example::dark"]);
-    expect(manifest.sets.manual?.members).toEqual(["a.example::dark", "b.example::dark"]);
+    expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual([
+      "b.example::dark",
+    ]);
+    expect(manifest.sets.manual?.members).toEqual([
+      "a.example::dark",
+      "b.example::dark",
+    ]);
   });
 });
 
@@ -368,11 +518,15 @@ test("Protects unrelated files and rejects a competing output lock", async () =>
     await build(root);
     await Bun.write(join(root, "dist/unrelated.txt"), "Keep me");
     await expect(build(root)).rejects.toThrow(/previous build/i);
-    expect(await Bun.file(join(root, "dist/unrelated.txt")).text()).toBe("Keep me");
+    expect(await Bun.file(join(root, "dist/unrelated.txt")).text()).toBe(
+      "Keep me",
+    );
     await rm(join(root, "dist/unrelated.txt"));
     await mkdir(join(root, ".dist.filter-build.lock"));
     await expect(build(root)).rejects.toMatchObject({ code: "EEXIST" });
-    expect(await Bun.file(join(root, "dist/manifest.json")).exists()).toBe(true);
+    expect(await Bun.file(join(root, "dist/manifest.json")).exists()).toBe(
+      true,
+    );
   });
 });
 
@@ -380,16 +534,24 @@ test("Recovers the last valid output after an interruption between renames and p
   await fixture(async (root) => {
     await writeHost(root, "a.example");
     await writeSet(root, "all", "all-defaults");
-    await compileWorkspace({
-      rootDir: root,
-      outDir: "dist",
-      gitSha: "v1",
-      homepageUrl: "https://example.org",
-      generatedAt: "2020-01-01T00:00:00.000Z",
-    }, adapter);
+    await compileWorkspace(
+      {
+        rootDir: root,
+        outDir: "dist",
+        gitSha: "v1",
+        homepageUrl: "https://example.org",
+        generatedAt: "2020-01-01T00:00:00.000Z",
+      },
+      adapter,
+    );
 
-    await Bun.write(join(root, "filters/a.example/dark.ubo"), "a.example##html:style(color: white;)\n");
-    const compilerPath = fileURLToPath(new URL("./compiler.ts", import.meta.url));
+    await Bun.write(
+      join(root, "filters/a.example/dark.ubo"),
+      "a.example##html:style(color: white;)\n",
+    );
+    const compilerPath = fileURLToPath(
+      new URL("./compiler.ts", import.meta.url),
+    );
     const script = `
       import { compileWorkspace } from ${JSON.stringify(compilerPath)};
       const adapter = {
@@ -404,35 +566,60 @@ test("Recovers the last valid output after an interruption between renames and p
         { beforeOutputSwap: () => { process.exit(1); } },
       );
     `;
-    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore", stderr: "ignore" });
+    const child = Bun.spawn([process.execPath, "-e", script], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
     expect(await child.exited).toBe(1);
 
-    expect(await Bun.file(join(root, "dist/manifest.json")).exists()).toBe(false);
-    expect(await Bun.file(join(root, ".dist.filter-build.lock/owner.json")).exists()).toBe(true);
+    expect(await Bun.file(join(root, "dist/manifest.json")).exists()).toBe(
+      false,
+    );
+    expect(
+      await Bun.file(join(root, ".dist.filter-build.lock/owner.json")).exists(),
+    ).toBe(true);
     const entriesAfterCrash = await readdir(root);
-    expect(entriesAfterCrash.some((name) => name.startsWith(".dist.filter-build-"))).toBe(true);
+    expect(
+      entriesAfterCrash.some((name) => name.startsWith(".dist.filter-build-")),
+    ).toBe(true);
 
     // Even if the next build fails lint, the interrupted previous output is recovered.
     await Bun.write(join(root, "filters/a.example/dark.ubo"), "BROKEN");
     await expect(build(root)).rejects.toMatchObject({ code: "LINT_FAILED" });
-    expect((await Bun.file(join(root, "dist/manifest.json")).json()).version).toBe("v1");
-    expect(await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text())
-      .toBe("a.example##html:style(color: black;)\n");
-    expect(await Bun.file(join(root, ".dist.filter-build.lock")).exists()).toBe(false);
+    expect(
+      (await Bun.file(join(root, "dist/manifest.json")).json()).version,
+    ).toBe("v1");
+    expect(
+      await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
+    ).toBe("a.example##html:style(color: black;)\n");
+    expect(await Bun.file(join(root, ".dist.filter-build.lock")).exists()).toBe(
+      false,
+    );
 
     // A subsequent valid build completes cleanly.
-    await Bun.write(join(root, "filters/a.example/dark.ubo"), "a.example##html:style(color: white;)\n");
-    const manifest = await compileWorkspace({
-      rootDir: root,
-      outDir: "dist",
-      gitSha: "v2",
-      homepageUrl: "https://example.org",
-    }, adapter);
+    await Bun.write(
+      join(root, "filters/a.example/dark.ubo"),
+      "a.example##html:style(color: white;)\n",
+    );
+    const manifest = await compileWorkspace(
+      {
+        rootDir: root,
+        outDir: "dist",
+        gitSha: "v2",
+        homepageUrl: "https://example.org",
+      },
+      adapter,
+    );
     expect(manifest.version).toBe("v2");
-    expect(await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text())
-      .toBe("a.example##html:style(color: white;)\n");
+    expect(
+      await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
+    ).toBe("a.example##html:style(color: white;)\n");
     const entriesAfterRecovery = await readdir(root);
-    expect(entriesAfterRecovery.some((name) => name.startsWith(".dist.filter-build"))).toBe(false);
+    expect(
+      entriesAfterRecovery.some((name) =>
+        name.startsWith(".dist.filter-build"),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -458,22 +645,28 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
       },
     };
 
-    const firstBuild = compileWorkspace({
-      rootDir: root,
-      outDir: "dist",
-      gitSha: "first",
-      homepageUrl: "https://example.org",
-    }, blockingAdapter);
+    const firstBuild = compileWorkspace(
+      {
+        rootDir: root,
+        outDir: "dist",
+        gitSha: "first",
+        homepageUrl: "https://example.org",
+      },
+      blockingAdapter,
+    );
     await firstEntered;
 
     let caught: unknown;
     try {
-      await compileWorkspace({
-        rootDir: root,
-        outDir: "dist",
-        gitSha: "second",
-        homepageUrl: "https://example.org",
-      }, adapter);
+      await compileWorkspace(
+        {
+          rootDir: root,
+          outDir: "dist",
+          gitSha: "second",
+          homepageUrl: "https://example.org",
+        },
+        adapter,
+      );
     } catch (error) {
       caught = error;
     }
@@ -487,11 +680,18 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     releaseFirst();
     const manifest = await firstBuild;
     expect(manifest.version).toBe("first");
-    expect((await Bun.file(join(root, "dist/manifest.json")).json()).version).toBe("first");
-    expect(await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text())
-      .toBe("a.example##html:style(color: black;)\n");
+    expect(
+      (await Bun.file(join(root, "dist/manifest.json")).json()).version,
+    ).toBe("first");
+    expect(
+      await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
+    ).toBe("a.example##html:style(color: black;)\n");
     expect(await Bun.file(join(root, "dist/sets/all.txt")).exists()).toBe(true);
-    expect((await readdir(root)).some((name) => name.startsWith(".dist.filter-build"))).toBe(false);
+    expect(
+      (await readdir(root)).some((name) =>
+        name.startsWith(".dist.filter-build"),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -509,7 +709,10 @@ test("Passes allowed_domains from filter.toml to adapter.lint and rejects out-of
     await lintWorkspace(root, spy);
     expect(seenOptions).toEqual([{ allowedDomains: ["a.example"] }]);
 
-    await Bun.write(join(root, "filters/a.example/dark.ubo"), "! header\n##.global-rule\n");
+    await Bun.write(
+      join(root, "filters/a.example/dark.ubo"),
+      "! header\n##.global-rule\n",
+    );
     await expect(lintWorkspace(root, aglintAdapter)).rejects.toMatchObject({
       code: "LINT_FAILED",
       message: expect.stringContaining(":2 [domain-scope]"),

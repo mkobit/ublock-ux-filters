@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { VisualReport } from "./report.ts";
 import {
   appendStepSummary,
   formatStepSummaryMarkdown,
   renderGalleryHtml,
   writeVisualReport,
 } from "./report.ts";
-import type { VisualReport } from "./report.ts";
 
 const tempDirs: string[] = [];
 
@@ -93,12 +93,17 @@ describe("report", () => {
 
   test("writes report.json and self-contained index.html", () => {
     const outDir = createTempDir();
-    const { reportJsonPath, indexHtmlPath } = writeVisualReport(outDir, sampleReport);
+    const { reportJsonPath, indexHtmlPath } = writeVisualReport(
+      outDir,
+      sampleReport,
+    );
 
     expect(existsSync(reportJsonPath)).toBe(true);
     expect(existsSync(indexHtmlPath)).toBe(true);
 
-    const parsed = JSON.parse(readFileSync(reportJsonPath, "utf8")) as VisualReport;
+    const parsed = JSON.parse(
+      readFileSync(reportJsonPath, "utf8"),
+    ) as VisualReport;
     expect(parsed).toEqual(sampleReport);
 
     const html = readFileSync(indexHtmlPath, "utf8");
@@ -109,7 +114,9 @@ describe("report", () => {
     expect(html).toContain("BOT_CHALLENGE");
     expect(html).toContain("Bot challenge &lt;detected&gt;");
     expect(html).toContain("example.com/dark/blocked/failure-pr.png");
-    expect(html).toContain("news.ycombinator.com/dark-mode-github-dark/hn-frontpage/base.png");
+    expect(html).toContain(
+      "news.ycombinator.com/dark-mode-github-dark/hn-frontpage/base.png",
+    );
   });
 
   test("renders empty state when no targets are affected", () => {
@@ -123,16 +130,30 @@ describe("report", () => {
   test("formats Markdown table for GITHUB_STEP_SUMMARY and appends to file", () => {
     const markdown = formatStepSummaryMarkdown(sampleReport);
     expect(markdown).toContain("## Visual capture summary");
-    expect(markdown).toContain("| Host | Variant | Target | Status | Panels | Details |");
-    expect(markdown).toContain("| news.ycombinator.com | dark-mode-github-dark | hn-frontpage | captured | raw, base, pr | OK |");
-    expect(markdown).toContain("| news.ycombinator.com | compact-layout | hn-algolia | captured | raw, pr (new variant) | New variant |");
-    expect(markdown).toContain("| ebay.com | dark-mode-github-dark | ebay-search | skipped_by_config | - | SKIPPED_BY_CONFIG |");
-    expect(markdown).toContain("| reddit.com | old-variant | reddit-home | removed | - | Removed in PR |");
-    expect(markdown).toContain("`BOT_CHALLENGE`: Bot challenge <detected> (HTTP 403, retries: 2)");
+    expect(markdown).toContain(
+      "| Host | Variant | Target | Status | Panels | Details |",
+    );
+    expect(markdown).toContain(
+      "| news.ycombinator.com | dark-mode-github-dark | hn-frontpage | captured | raw, base, pr | OK |",
+    );
+    expect(markdown).toContain(
+      "| news.ycombinator.com | compact-layout | hn-algolia | captured | raw, pr (new variant) | New variant |",
+    );
+    expect(markdown).toContain(
+      "| ebay.com | dark-mode-github-dark | ebay-search | skipped_by_config | - | SKIPPED_BY_CONFIG |",
+    );
+    expect(markdown).toContain(
+      "| reddit.com | old-variant | reddit-home | removed | - | Removed in PR |",
+    );
+    expect(markdown).toContain(
+      "`BOT_CHALLENGE`: Bot challenge <detected> (HTTP 403, retries: 2)",
+    );
 
     const outDir = createTempDir();
     const summaryFile = join(outDir, "summary.md");
     appendStepSummary(markdown, summaryFile);
-    expect(readFileSync(summaryFile, "utf8")).toContain("## Visual capture summary");
+    expect(readFileSync(summaryFile, "utf8")).toContain(
+      "## Visual capture summary",
+    );
   });
 });

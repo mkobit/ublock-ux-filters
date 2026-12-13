@@ -2,14 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compileWorkspace } from "@ubdf/builder/compiler";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
+import { compileWorkspace } from "@ubdf/builder/compiler";
+import type { DiffSelectDependencies } from "./diff-select.ts";
 import {
   classifyChangedPaths,
   isTargetEnabledForCi,
   selectCapturePlan,
 } from "./diff-select.ts";
-import type { DiffSelectDependencies } from "./diff-select.ts";
 
 const tempDirs: string[] = [];
 
@@ -31,7 +31,12 @@ afterEach(() => {
 interface HostFixture {
   host: string;
   previewCi?: boolean;
-  targets: Array<{ url: string; label: string; ci?: boolean; wait_for?: string }>;
+  targets: Array<{
+    url: string;
+    label: string;
+    ci?: boolean;
+    wait_for?: string;
+  }>;
   variants: Record<string, { file: string; compiledText: string }>;
 }
 
@@ -84,7 +89,11 @@ ${targetLines.join("\n\n")}
 }
 
 describe("isTargetEnabledForCi (host-level opt-out precedence)", () => {
-  const cases: Array<{ hostCi: boolean | undefined; targetCi: boolean | undefined; expected: boolean }> = [
+  const cases: Array<{
+    hostCi: boolean | undefined;
+    targetCi: boolean | undefined;
+    expected: boolean;
+  }> = [
     { hostCi: undefined, targetCi: undefined, expected: true },
     { hostCi: undefined, targetCi: true, expected: true },
     { hostCi: undefined, targetCi: false, expected: false },
@@ -117,9 +126,11 @@ describe("classifyChangedPaths", () => {
 
     expect(result.hasSharedBuildChange).toBe(true);
     expect(Array.from(result.changedTomlHosts)).toEqual(["ebay.com"]);
-    expect(Array.from(result.changedUboFilesByHost.get("news.ycombinator.com") ?? [])).toEqual([
-      "dark.ubo",
-    ]);
+    expect(
+      Array.from(
+        result.changedUboFilesByHost.get("news.ycombinator.com") ?? [],
+      ),
+    ).toEqual(["dark.ubo"]);
   });
 });
 
@@ -130,13 +141,18 @@ describe("selectCapturePlan", () => {
       {
         host: "example.com",
         targets: [{ url: "https://example.com/", label: "home" }],
-        variants: { dark: { file: "dark.ubo", compiledText: "example.com##body\n" } },
+        variants: {
+          dark: { file: "dark.ubo", compiledText: "example.com##body\n" },
+        },
       },
     ]);
 
     let baseCheckoutCalled = false;
     const deps: DiffSelectDependencies = {
-      getChangedFiles: async () => ["README.md", "filters/example.com/README.md"],
+      getChangedFiles: async () => [
+        "README.md",
+        "filters/example.com/README.md",
+      ],
       buildFilters: async () => {},
       prepareBaseCheckout: async () => {
         baseCheckoutCalled = true;
@@ -144,7 +160,10 @@ describe("selectCapturePlan", () => {
       },
     };
 
-    const plan = await selectCapturePlan({ rootDir: headRoot, baseRef: "main", ci: true }, deps);
+    const plan = await selectCapturePlan(
+      { rootDir: headRoot, baseRef: "main", ci: true },
+      deps,
+    );
     expect(plan.targets).toEqual([]);
     expect(baseCheckoutCalled).toBe(false);
     plan.cleanup();
@@ -158,12 +177,19 @@ describe("selectCapturePlan", () => {
       {
         host: "alpha.example",
         targets: [{ url: "https://alpha.example/", label: "home" }],
-        variants: { dark: { file: "dark.ubo", compiledText: "! updated header\nalpha.example##body\n" } },
+        variants: {
+          dark: {
+            file: "dark.ubo",
+            compiledText: "! updated header\nalpha.example##body\n",
+          },
+        },
       },
       {
         host: "beta.example",
         targets: [{ url: "https://beta.example/", label: "home" }],
-        variants: { dark: { file: "dark.ubo", compiledText: "beta.example##body\n" } },
+        variants: {
+          dark: { file: "dark.ubo", compiledText: "beta.example##body\n" },
+        },
       },
     ]);
 
@@ -171,12 +197,19 @@ describe("selectCapturePlan", () => {
       {
         host: "alpha.example",
         targets: [{ url: "https://alpha.example/", label: "home" }],
-        variants: { dark: { file: "dark.ubo", compiledText: "! old header\nalpha.example##body\n" } },
+        variants: {
+          dark: {
+            file: "dark.ubo",
+            compiledText: "! old header\nalpha.example##body\n",
+          },
+        },
       },
       {
         host: "beta.example",
         targets: [{ url: "https://beta.example/", label: "home" }],
-        variants: { dark: { file: "dark.ubo", compiledText: "beta.example##body\n" } },
+        variants: {
+          dark: { file: "dark.ubo", compiledText: "beta.example##body\n" },
+        },
       },
     ]);
 
@@ -190,7 +223,10 @@ describe("selectCapturePlan", () => {
       }),
     };
 
-    const plan = await selectCapturePlan({ rootDir: headRoot, baseRef: "main", ci: true }, deps);
+    const plan = await selectCapturePlan(
+      { rootDir: headRoot, baseRef: "main", ci: true },
+      deps,
+    );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
@@ -199,8 +235,20 @@ describe("selectCapturePlan", () => {
         label: "home",
         url: "https://alpha.example/",
         panelsMode: "3-way",
-        prFilterPath: join(headRoot, "dist", "raw", "alpha.example", "dark.txt"),
-        baseFilterPath: join(baseRoot, "dist", "raw", "alpha.example", "dark.txt"),
+        prFilterPath: join(
+          headRoot,
+          "dist",
+          "raw",
+          "alpha.example",
+          "dark.txt",
+        ),
+        baseFilterPath: join(
+          baseRoot,
+          "dist",
+          "raw",
+          "alpha.example",
+          "dark.txt",
+        ),
       },
     ]);
     plan.cleanup();
@@ -215,8 +263,14 @@ describe("selectCapturePlan", () => {
         host: "example.com",
         targets: [{ url: "https://example.com/", label: "home" }],
         variants: {
-          existing: { file: "existing.ubo", compiledText: "example.com##body\n" },
-          "brand-new": { file: "brand-new.ubo", compiledText: "example.com##main\n" },
+          existing: {
+            file: "existing.ubo",
+            compiledText: "example.com##body\n",
+          },
+          "brand-new": {
+            file: "brand-new.ubo",
+            compiledText: "example.com##main\n",
+          },
         },
       },
     ]);
@@ -226,7 +280,10 @@ describe("selectCapturePlan", () => {
         host: "example.com",
         targets: [{ url: "https://example.com/", label: "home" }],
         variants: {
-          existing: { file: "existing.ubo", compiledText: "example.com##body\n" },
+          existing: {
+            file: "existing.ubo",
+            compiledText: "example.com##body\n",
+          },
         },
       },
     ]);
@@ -244,7 +301,10 @@ describe("selectCapturePlan", () => {
       }),
     };
 
-    const plan = await selectCapturePlan({ rootDir: headRoot, baseRef: "main", ci: true }, deps);
+    const plan = await selectCapturePlan(
+      { rootDir: headRoot, baseRef: "main", ci: true },
+      deps,
+    );
     const byVariant = new Map(plan.targets.map((t) => [t.variant, t]));
     expect(byVariant.get("brand-new")).toMatchObject({
       kind: "capture",
@@ -265,9 +325,15 @@ describe("selectCapturePlan", () => {
       {
         host: "example.com",
         targets: [
-          { url: "https://example.com/v2", label: "home", wait_for: ".new-selector" },
+          {
+            url: "https://example.com/v2",
+            label: "home",
+            wait_for: ".new-selector",
+          },
         ],
-        variants: { dark: { file: "dark.ubo", compiledText: "example.com##body\n" } },
+        variants: {
+          dark: { file: "dark.ubo", compiledText: "example.com##body\n" },
+        },
       },
     ]);
 
@@ -275,9 +341,15 @@ describe("selectCapturePlan", () => {
       {
         host: "example.com",
         targets: [
-          { url: "https://example.com/v1", label: "home", wait_for: ".old-selector" },
+          {
+            url: "https://example.com/v1",
+            label: "home",
+            wait_for: ".old-selector",
+          },
         ],
-        variants: { dark: { file: "dark.ubo", compiledText: "example.com##body\n" } },
+        variants: {
+          dark: { file: "dark.ubo", compiledText: "example.com##body\n" },
+        },
       },
     ]);
 
@@ -291,7 +363,10 @@ describe("selectCapturePlan", () => {
       }),
     };
 
-    const plan = await selectCapturePlan({ rootDir: headRoot, baseRef: "main", ci: true }, deps);
+    const plan = await selectCapturePlan(
+      { rootDir: headRoot, baseRef: "main", ci: true },
+      deps,
+    );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
@@ -302,7 +377,13 @@ describe("selectCapturePlan", () => {
         waitFor: ".new-selector",
         panelsMode: "3-way",
         prFilterPath: join(headRoot, "dist", "raw", "example.com", "dark.txt"),
-        baseFilterPath: join(baseRoot, "dist", "raw", "example.com", "dark.txt"),
+        baseFilterPath: join(
+          baseRoot,
+          "dist",
+          "raw",
+          "example.com",
+          "dark.txt",
+        ),
       },
     ]);
     plan.cleanup();
@@ -346,7 +427,10 @@ describe("selectCapturePlan", () => {
       }),
     };
 
-    const plan = await selectCapturePlan({ rootDir: headRoot, baseRef: "main", ci: true }, deps);
+    const plan = await selectCapturePlan(
+      { rootDir: headRoot, baseRef: "main", ci: true },
+      deps,
+    );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
@@ -356,7 +440,13 @@ describe("selectCapturePlan", () => {
         url: "https://example.com/kept",
         panelsMode: "3-way",
         prFilterPath: join(headRoot, "dist", "raw", "example.com", "kept.txt"),
-        baseFilterPath: join(baseRoot, "dist", "raw", "example.com", "kept.txt"),
+        baseFilterPath: join(
+          baseRoot,
+          "dist",
+          "raw",
+          "example.com",
+          "kept.txt",
+        ),
       },
       {
         kind: "removed",
@@ -393,7 +483,12 @@ describe("selectCapturePlan", () => {
           { url: "https://host-disabled.example/a", label: "a", ci: true },
           { url: "https://host-disabled.example/b", label: "b" },
         ],
-        variants: { dark: { file: "dark.ubo", compiledText: "host-disabled.example##body\n" } },
+        variants: {
+          dark: {
+            file: "dark.ubo",
+            compiledText: "host-disabled.example##body\n",
+          },
+        },
       },
       {
         host: "mixed.example",
@@ -401,22 +496,34 @@ describe("selectCapturePlan", () => {
           { url: "https://mixed.example/on", label: "on" },
           { url: "https://mixed.example/off", label: "off", ci: false },
         ],
-        variants: { dark: { file: "dark.ubo", compiledText: "mixed.example##body\n" } },
+        variants: {
+          dark: { file: "dark.ubo", compiledText: "mixed.example##body\n" },
+        },
       },
     ]);
 
     const deps: DiffSelectDependencies = { buildFilters: async () => {} };
 
-    const ciPlan = await selectCapturePlan({ rootDir: headRoot, ci: true }, deps);
-    expect(ciPlan.targets.map((t) => `${t.host}/${t.label}:${t.kind}`)).toEqual([
-      "host-disabled.example/a:skipped_by_config",
-      "host-disabled.example/b:skipped_by_config",
-      "mixed.example/on:capture",
-      "mixed.example/off:skipped_by_config",
-    ]);
+    const ciPlan = await selectCapturePlan(
+      { rootDir: headRoot, ci: true },
+      deps,
+    );
+    expect(ciPlan.targets.map((t) => `${t.host}/${t.label}:${t.kind}`)).toEqual(
+      [
+        "host-disabled.example/a:skipped_by_config",
+        "host-disabled.example/b:skipped_by_config",
+        "mixed.example/on:capture",
+        "mixed.example/off:skipped_by_config",
+      ],
+    );
 
-    const localPlan = await selectCapturePlan({ rootDir: headRoot, ci: false }, deps);
-    expect(localPlan.targets.map((t) => `${t.host}/${t.label}:${t.kind}`)).toEqual([
+    const localPlan = await selectCapturePlan(
+      { rootDir: headRoot, ci: false },
+      deps,
+    );
+    expect(
+      localPlan.targets.map((t) => `${t.host}/${t.label}:${t.kind}`),
+    ).toEqual([
       "host-disabled.example/a:capture",
       "host-disabled.example/b:capture",
       "mixed.example/on:capture",
@@ -449,7 +556,11 @@ tags = []
 `,
         "utf8",
       );
-      writeFileSync(join(root, "filters", "leaf.example", "base.ubo"), `${leafRule}\n`, "utf8");
+      writeFileSync(
+        join(root, "filters", "leaf.example", "base.ubo"),
+        `${leafRule}\n`,
+        "utf8",
+      );
 
       mkdirSync(join(root, "filters", "mid.example"), { recursive: true });
       writeFileSync(
@@ -466,9 +577,15 @@ includes = ["leaf.example::base"]
 `,
         "utf8",
       );
-      writeFileSync(join(root, "filters", "mid.example", "shared.ubo"), "mid.example##.mid\n", "utf8");
+      writeFileSync(
+        join(root, "filters", "mid.example", "shared.ubo"),
+        "mid.example##.mid\n",
+        "utf8",
+      );
 
-      mkdirSync(join(root, "filters", "dependent.example"), { recursive: true });
+      mkdirSync(join(root, "filters", "dependent.example"), {
+        recursive: true,
+      });
       writeFileSync(
         join(root, "filters", "dependent.example", "filter.toml"),
         `host = "dependent.example"
@@ -490,9 +607,15 @@ label = "home"
 `,
         "utf8",
       );
-      writeFileSync(join(root, "filters", "dependent.example", "dark.ubo"), "dependent.example##body\n", "utf8");
+      writeFileSync(
+        join(root, "filters", "dependent.example", "dark.ubo"),
+        "dependent.example##body\n",
+        "utf8",
+      );
 
-      mkdirSync(join(root, "filters", "unrelated.example"), { recursive: true });
+      mkdirSync(join(root, "filters", "unrelated.example"), {
+        recursive: true,
+      });
       writeFileSync(
         join(root, "filters", "unrelated.example", "filter.toml"),
         `host = "unrelated.example"
@@ -513,18 +636,32 @@ label = "home"
 `,
         "utf8",
       );
-      writeFileSync(join(root, "filters", "unrelated.example", "dark.ubo"), "unrelated.example##body\n", "utf8");
+      writeFileSync(
+        join(root, "filters", "unrelated.example", "dark.ubo"),
+        "unrelated.example##body\n",
+        "utf8",
+      );
     };
 
     writeRepo(headRoot, "leaf.example##.v2");
     writeRepo(baseRoot, "leaf.example##.v1");
 
     await compileWorkspace(
-      { rootDir: headRoot, outDir: "dist", gitSha: "head", homepageUrl: "https://example.org" },
+      {
+        rootDir: headRoot,
+        outDir: "dist",
+        gitSha: "head",
+        homepageUrl: "https://example.org",
+      },
       testAdapter,
     );
     await compileWorkspace(
-      { rootDir: baseRoot, outDir: "dist", gitSha: "base", homepageUrl: "https://example.org" },
+      {
+        rootDir: baseRoot,
+        outDir: "dist",
+        gitSha: "base",
+        homepageUrl: "https://example.org",
+      },
       testAdapter,
     );
 
@@ -538,7 +675,10 @@ label = "home"
       }),
     };
 
-    const plan = await selectCapturePlan({ rootDir: headRoot, baseRef: "main", ci: true }, deps);
+    const plan = await selectCapturePlan(
+      { rootDir: headRoot, baseRef: "main", ci: true },
+      deps,
+    );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
@@ -547,8 +687,20 @@ label = "home"
         label: "home",
         url: "https://dependent.example/",
         panelsMode: "3-way",
-        prFilterPath: join(headRoot, "dist", "raw", "dependent.example", "dark.txt"),
-        baseFilterPath: join(baseRoot, "dist", "raw", "dependent.example", "dark.txt"),
+        prFilterPath: join(
+          headRoot,
+          "dist",
+          "raw",
+          "dependent.example",
+          "dark.txt",
+        ),
+        baseFilterPath: join(
+          baseRoot,
+          "dist",
+          "raw",
+          "dependent.example",
+          "dark.txt",
+        ),
       },
     ]);
     plan.cleanup();

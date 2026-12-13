@@ -42,7 +42,10 @@ function stripFragmentHeaders(fragment: string): string {
   return fragment
     .replace(/^\uFEFF/, "")
     .replaceAll(/\r\n?/g, "\n")
-    .replace(/^(?:\[Adblock[^\n]*\]|!\s*(?:Title|Expires|Version|Homepage):[^\n]*)\n/gim, "")
+    .replace(
+      /^(?:\[Adblock[^\n]*\]|!\s*(?:Title|Expires|Version|Homepage):[^\n]*)\n/gim,
+      "",
+    )
     .trim();
 }
 
@@ -51,10 +54,15 @@ function isValidManifest(value: unknown): value is BuildManifest {
     return false;
   }
   const entries = Reflect.get(value, "entries");
-  return typeof entries === "object" && entries !== null && !Array.isArray(entries);
+  return (
+    typeof entries === "object" && entries !== null && !Array.isArray(entries)
+  );
 }
 
-async function fetchManifest(requestUrl: string, assets: AssetsBinding): Promise<BuildManifest | null> {
+async function fetchManifest(
+  requestUrl: string,
+  assets: AssetsBinding,
+): Promise<BuildManifest | null> {
   const manifestUrl = new URL("/manifest.json", requestUrl);
   const response = await assets.fetch(new Request(manifestUrl.toString()));
   if (!response.ok) {
@@ -87,7 +95,10 @@ export async function handleCustomListRequest(
   env: WorkerEnv,
 ): Promise<Response> {
   const url = new URL(request.url);
-  if (url.pathname !== "/custom.txt" || (request.method !== "GET" && request.method !== "HEAD")) {
+  if (
+    url.pathname !== "/custom.txt" ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
     return env.ASSETS.fetch(request);
   }
 
@@ -121,11 +132,18 @@ export async function handleCustomListRequest(
   }
 
   const fragmentTexts = await Promise.all(
-    selectedEntries.map((entry) => fetchFragmentText(request.url, entry, env.ASSETS)),
+    selectedEntries.map((entry) =>
+      fetchFragmentText(request.url, entry, env.ASSETS),
+    ),
   );
-  const missingEntry = selectedEntries.find((_, index) => fragmentTexts[index] === null);
+  const missingEntry = selectedEntries.find(
+    (_, index) => fragmentTexts[index] === null,
+  );
   if (missingEntry) {
-    return textResponse(`Failed to load filter fragment for ${missingEntry.id}.\n`, 500);
+    return textResponse(
+      `Failed to load filter fragment for ${missingEntry.id}.\n`,
+      500,
+    );
   }
 
   const header = [
@@ -136,7 +154,9 @@ export async function handleCustomListRequest(
 
   const sections = selectedEntries.map((entry, index) => {
     const cleaned = stripFragmentHeaders(fragmentTexts[index] ?? "");
-    return cleaned.length > 0 ? `! --- ${entry.id} ---\n${cleaned}` : `! --- ${entry.id} ---`;
+    return cleaned.length > 0
+      ? `! --- ${entry.id} ---\n${cleaned}`
+      : `! --- ${entry.id} ---`;
   });
 
   const body = `${header}\n\n${sections.join("\n\n")}\n`;

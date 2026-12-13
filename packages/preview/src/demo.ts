@@ -1,21 +1,29 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANARY_RULE, verifyCanary } from "./canary.ts";
 import type { CanaryDriver } from "./canary.ts";
+import { CANARY_RULE, verifyCanary } from "./canary.ts";
 import type { CaptureDriver } from "./capture.ts";
 import { defaultBuildFilters, loadPreviewConfig } from "./config.ts";
-import { prepareSession } from "./session.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
-import { ensureToolchain } from "./toolchain.ts";
+import { prepareSession } from "./session.ts";
 import type { ToolchainPaths } from "./toolchain.ts";
+import { ensureToolchain } from "./toolchain.ts";
+import type { WebDriverLaunchOptions } from "./webdriver.ts";
 import {
+  classifyNavigationFailure,
   WAIT_FOR_TIMEOUT_MS,
   WebDriverClient,
-  classifyNavigationFailure,
 } from "./webdriver.ts";
-import type { WebDriverLaunchOptions } from "./webdriver.ts";
 
 const DEFAULT_ROOT_DIR = fileURLToPath(new URL("../../../", import.meta.url));
 export const DEFAULT_DEMO_MAX_BYTES = 2 * 1024 * 1024;
@@ -47,7 +55,9 @@ export interface DemoDependencies {
   ensureToolchain?: () => Promise<ToolchainPaths>;
   prepareSession?: (options: PrepareSessionOptions) => BrowserSession;
   launchWebDriver?: (options: WebDriverLaunchOptions) => Promise<DemoDriver>;
-  verifyCanary?: (driver: CanaryDriver) => Promise<{ canaryMs: number; observedColor: string | null }>;
+  verifyCanary?: (
+    driver: CanaryDriver,
+  ) => Promise<{ canaryMs: number; observedColor: string | null }>;
   checkFfmpeg?: () => Promise<boolean>;
   encodeWebp?: (framesDir: string, outputPath: string) => Promise<void>;
   sleep?: (ms: number) => Promise<void>;
@@ -66,7 +76,10 @@ async function defaultCheckFfmpeg(): Promise<boolean> {
   return Bun.which("ffmpeg") !== null;
 }
 
-async function defaultEncodeWebp(framesDir: string, outputPath: string): Promise<void> {
+async function defaultEncodeWebp(
+  framesDir: string,
+  outputPath: string,
+): Promise<void> {
   const proc = Bun.spawn(
     [
       "ffmpeg",
@@ -95,7 +108,9 @@ async function defaultEncodeWebp(framesDir: string, outputPath: string): Promise
   const exitCode = await proc.exited;
   if (exitCode !== 0) {
     const stderr = await new Response(proc.stderr).text();
-    throw new Error(`ffmpeg failed with exit code ${exitCode}: ${stderr.trim()}`);
+    throw new Error(
+      `ffmpeg failed with exit code ${exitCode}: ${stderr.trim()}`,
+    );
   }
 }
 
@@ -117,8 +132,12 @@ async function captureWebpFrames(
 
   if (parsedArgs.scrollY > 0) {
     for (let step = 1; step <= DEMO_SCROLL_STEPS; step += 1) {
-      const targetY = Math.round((parsedArgs.scrollY * step) / DEMO_SCROLL_STEPS);
-      await driver.executeScript("window.scrollTo(0, arguments[0]);", [targetY]);
+      const targetY = Math.round(
+        (parsedArgs.scrollY * step) / DEMO_SCROLL_STEPS,
+      );
+      await driver.executeScript("window.scrollTo(0, arguments[0]);", [
+        targetY,
+      ]);
       await sleep(DEMO_SETTLE_DELAY_MS);
       await writeFrame();
     }
@@ -150,7 +169,9 @@ export async function runDemo(
   const buildFilters = deps.buildFilters ?? defaultBuildFilters;
   const getToolchain = deps.ensureToolchain ?? (() => ensureToolchain());
   const createSession = deps.prepareSession ?? prepareSession;
-  const launchDriver = deps.launchWebDriver ?? ((launchOpts) => WebDriverClient.launch(launchOpts));
+  const launchDriver =
+    deps.launchWebDriver ??
+    ((launchOpts) => WebDriverClient.launch(launchOpts));
   const runCanary = deps.verifyCanary ?? ((driver) => verifyCanary(driver));
   const checkFfmpeg = deps.checkFfmpeg ?? defaultCheckFfmpeg;
   const encodeWebp = deps.encodeWebp ?? defaultEncodeWebp;
@@ -165,7 +186,11 @@ export async function runDemo(
     }
   }
 
-  const config = loadPreviewConfig(rootDir, parsedArgs.host, parsedArgs.variant);
+  const config = loadPreviewConfig(
+    rootDir,
+    parsedArgs.host,
+    parsedArgs.variant,
+  );
   const target =
     parsedArgs.label !== undefined
       ? config.targets.find((item) => item.label === parsedArgs.label)
@@ -218,7 +243,9 @@ export async function runDemo(
       driver.getHttpStatus().catch(() => null),
       driver.getTitle().catch(() => ""),
       driver
-        .executeScript<string>("return document.body?.innerText?.slice(0, 4000) ?? '';")
+        .executeScript<string>(
+          "return document.body?.innerText?.slice(0, 4000) ?? '';",
+        )
         .catch(() => ""),
     ]);
 
@@ -240,7 +267,9 @@ export async function runDemo(
 
     if (parsedArgs.format === "png") {
       if (parsedArgs.scrollY > 0) {
-        await driver.executeScript("window.scrollTo(0, arguments[0]);", [parsedArgs.scrollY]);
+        await driver.executeScript("window.scrollTo(0, arguments[0]);", [
+          parsedArgs.scrollY,
+        ]);
         await sleep(DEMO_SETTLE_DELAY_MS);
       }
       if (parsedArgs.hover !== undefined) {

@@ -19,12 +19,12 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4.4.0
+      - uses: actions/checkout@v7.0.1
         with:
           # Frozen: restore ref: ${{ github.event.pull_request.merge_commit_sha }} when unfreezing releases.
           fetch-depth: 2
           persist-credentials: false
-      - uses: jdx/mise-action@v3.6.3
+      - uses: jdx/mise-action@v5.4.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run build

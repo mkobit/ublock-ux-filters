@@ -6,6 +6,9 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 21
+    commit-message:
+      prefix: "ci"
+      include: "scope"
     groups:
       actions-dependencies:
         patterns:
@@ -16,7 +19,18 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 21
+    commit-message:
+      prefix: "build"
+      prefix-development: "build"
+      include: "scope"
     groups:
-      bun-dependencies:
-        patterns:
-          - "*"
+      bun-production-minor-patch:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+      bun-development-minor-patch:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"

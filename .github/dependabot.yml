@@ -3,10 +3,20 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "quarterly"
+      interval: "monthly"
     cooldown:
-      default-days: 14
+      default-days: 21
     groups:
       actions-dependencies:
+        patterns:
+          - "*"
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 21
+    groups:
+      bun-dependencies:
         patterns:
           - "*"

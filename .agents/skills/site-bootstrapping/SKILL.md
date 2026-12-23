@@ -1,4 +1,5 @@
 ---
+
 name: site-bootstrapping
 description: Workflow for bootstrapping a new filter website into Beads and onboarding it end to end in this repository. Use when starting support for a new host or creating site-onboarding Beads issues with the mol-new-filter-site formula.
 ---

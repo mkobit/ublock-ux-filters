@@ -1,0 +1,58 @@
+formula = "mol-new-filter-site"
+description = "Bootstrap a new website filter host from investigation through visual verification"
+version = 1
+type = "workflow"
+phase = "liquid"
+pour = true
+
+[vars.host]
+description = "Primary hostname matching filters/<host> (for example, yeggi.com)"
+required = true
+
+[vars.goal]
+description = "Short filter goal for titles and descriptions (for example, dark mode, no login modals)"
+required = true
+
+[[steps]]
+id = "investigate"
+title = "Investigate {{host}} structure, domains, and {{goal}} scope"
+type = "spike"
+priority = 2
+labels = ["filters"]
+description = "Inspect {{host}} and subdomains, DOM/CSS structure, key page types, and anti-bot or headless Firefox preview constraints. Check for an upstream filter or userstyle to adapt, or confirm original authoring. Record allowed_domains, target surfaces, upstream attribution (if any), and candidate https: preview URLs with wait_for selectors."
+
+[[steps]]
+id = "specify"
+title = "Define {{host}} {{goal}} variant specification and set membership"
+type = "task"
+priority = 2
+labels = ["filters"]
+needs = ["investigate"]
+description = "Decide the variant slug, default_variant, tags, sets/*.toml membership, allowed_domains, and [preview] target URLs and ci policy (ci = true vs ci = false) before scaffolding filters/{{host}}/."
+
+[[steps]]
+id = "scaffold"
+title = "Scaffold filters/{{host}} workspace package and descriptor"
+type = "task"
+priority = 2
+labels = ["filters"]
+needs = ["specify"]
+description = "Create filters/{{host}}/package.json, filters/{{host}}/filter.toml, and the initial .ubo fragment, and update bun.lock. Follow .agents/skills/filter-authoring/SKILL.md."
+
+[[steps]]
+id = "implement"
+title = "Implement {{host}} {{goal}} filter rules"
+type = "task"
+priority = 2
+labels = ["filters"]
+needs = ["scaffold"]
+description = "Author domain-scoped uBlock Origin rules in filters/{{host}}/<variant>.ubo and run the full validation and build checks from .agents/skills/filter-authoring/SKILL.md."
+
+[[steps]]
+id = "verify-visual"
+title = "Verify {{host}} {{goal}} with visual preview and capture"
+type = "task"
+priority = 2
+labels = ["filters", "visual"]
+needs = ["implement"]
+description = "Run mise exec -- bun run capture --host {{host}} (and mise exec -- bun run preview --host {{host}} as needed). Inspect raw vs pr screenshots for contrast, readability, broken surfaces, and focus states, and finalize [preview] ci flags in filters/{{host}}/filter.toml."

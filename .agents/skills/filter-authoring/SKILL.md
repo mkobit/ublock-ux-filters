@@ -20,6 +20,7 @@ Use this checklist when adding or updating a filter host or variant.
 - Match `host` in `filters/<host>/filter.toml` to the `filters/<host>` directory name.
 - Set `display_name`, `allowed_domains`, and `[variants.<slug>]` with a relative `.ubo` `file`, `description`, `tags`, and optional `includes` (`"<host>::<variant>"`).
 - Keep any `[preview]` target URLs on `https:` within `allowed_domains`.
+- Set `[preview] ci = false` when the target host blocks headless Firefox or uses anti-bot challenges (matching `ebay.com` and `reddit.com`).
 
 ## 3. Workspace metadata
 

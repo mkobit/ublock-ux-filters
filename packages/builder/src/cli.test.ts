@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,12 +30,17 @@ function runBuildCli(
   });
 }
 
-async function withTempOutDir(run: (outDir: string) => Promise<void>) {
-  const outDir = `dist-cli-test-${crypto.randomUUID()}`;
+// The builder only writes to direct children of the workspace root, so
+// successful builds use rootDir as the base; failure cases use tmpdir().
+async function withTempOutDir(
+  run: (outDir: string) => Promise<void>,
+  base = tmpdir(),
+) {
+  const outDir = await mkdtemp(join(base, "dist-cli-test-"));
   try {
     await run(outDir);
   } finally {
-    await rm(join(rootDir, outDir), { recursive: true, force: true });
+    await rm(outDir, { recursive: true, force: true });
   }
 }
 
@@ -83,9 +89,9 @@ test.each([
       });
       expect(result.exitCode).toBe(1);
       expect(result.stderr.toString()).toContain(expectedError);
-      expect(
-        await Bun.file(join(rootDir, outDir, "manifest.json")).exists(),
-      ).toBe(false);
+      expect(await Bun.file(join(outDir, "manifest.json")).exists()).toBe(
+        false,
+      );
     });
   },
 );
@@ -117,15 +123,11 @@ test.each([
         });
         expect(second.exitCode).toBe(0);
 
-        const manifestA = await Bun.file(
-          join(rootDir, outDirA, "manifest.json"),
-        ).text();
-        const manifestB = await Bun.file(
-          join(rootDir, outDirB, "manifest.json"),
-        ).text();
+        const manifestA = await Bun.file(join(outDirA, "manifest.json")).text();
+        const manifestB = await Bun.file(join(outDirB, "manifest.json")).text();
         expect(JSON.parse(manifestA).generatedAt).toBe(expectedIso);
         expect(manifestA).toBe(manifestB);
-      });
-    });
+      }, rootDir);
+    }, rootDir);
   },
 );

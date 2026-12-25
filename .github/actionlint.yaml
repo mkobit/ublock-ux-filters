@@ -1,3 +1,4 @@
+profile: correctness
 paths:
   .github/workflows/release*.yml:
     ignore:

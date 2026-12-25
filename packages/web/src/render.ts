@@ -745,24 +745,18 @@ export function renderAppJs(): string {
       if (selectedIds.length === 0) {
         return "custom.txt";
       }
-      return "custom.txt?include=" + selectedIds.join(",");
+      return "custom.txt?include=" + selectedIds.map(encodeURIComponent).join(",");
     }
 
     function stripHeaderLines(rulesText) {
-      const lines = rulesText.replace(/\\r\\n/g, "\\n").split("\\n");
-      let start = 0;
-      while (start < lines.length) {
-        const trimmed = lines[start].trim();
-        if (trimmed === "" || trimmed.startsWith("!")) {
-          start += 1;
-        } else {
-          break;
-        }
-      }
-      while (lines.length > start && lines[lines.length - 1].trim() === "") {
-        lines.pop();
-      }
-      return lines.slice(start).join("\\n");
+      return rulesText
+        .replace(/^\\uFEFF/, "")
+        .replace(/\\r\\n?/g, "\\n")
+        .replace(
+          /^(?:\\[Adblock[^\\n]*\\]|!\\s*(?:Title|Expires|Version|Homepage):[^\\n]*)\\n/gim,
+          "",
+        )
+        .trim();
     }
 
     function buildCombinedRules(selectedIds) {

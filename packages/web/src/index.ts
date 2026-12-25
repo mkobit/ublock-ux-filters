@@ -84,6 +84,21 @@ async function copyInto(source: string, destination: string) {
   await copyFile(source, destination);
 }
 
+export function renderHeaders(): string {
+  return `/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Cache-Control: public, max-age=300
+
+/*.txt
+  Access-Control-Allow-Origin: *
+
+/manifest.json
+  Access-Control-Allow-Origin: *
+`;
+}
+
 export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
   const distDir = resolve(options.distDir);
   const outDir = resolve(options.outDir);
@@ -176,6 +191,7 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
     await Bun.write(join(nextDir, "index.html"), html);
     await Bun.write(join(nextDir, "styles.css"), renderCss());
     await Bun.write(join(nextDir, "app.js"), renderAppJs());
+    await Bun.write(join(nextDir, "_headers"), renderHeaders());
 
     await rm(outDir, { recursive: true, force: true });
     await rename(nextDir, outDir);
@@ -273,7 +289,8 @@ export async function runCli(
     );
     const distDir = resolve(cwd, options.get("--dist") ?? "dist");
     const outDir = resolve(cwd, options.get("--out") ?? "dist-web");
-    const baseUrl = options.get("--base-url");
+    const baseUrl =
+      options.get("--base-url") ?? (process.env.WEB_BASE_URL || undefined);
 
     await buildWebCatalog({
       distDir,

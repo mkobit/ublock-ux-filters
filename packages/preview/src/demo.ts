@@ -1,8 +1,6 @@
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -14,6 +12,7 @@ import type { CanaryDriver } from "./canary.ts";
 import { CANARY_RULE, verifyCanary } from "./canary.ts";
 import type { CaptureDriver } from "./capture.ts";
 import { defaultBuildFilters, loadPreviewConfig } from "./config.ts";
+import { loadComposedVariantRules } from "./filters.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
 import { prepareSession } from "./session.ts";
 import type { ToolchainPaths } from "./toolchain.ts";
@@ -205,19 +204,11 @@ export async function runDemo(
 
   await buildFilters(rootDir);
 
-  const filterFilePath = join(
-    rootDir,
-    "dist",
-    "raw",
+  const filterText = loadComposedVariantRules(
+    join(rootDir, "dist"),
     config.host,
-    `${config.variant}.txt`,
+    config.variant,
   );
-  if (!existsSync(filterFilePath)) {
-    throw new Error(
-      `Compiled filter not found at ${filterFilePath} after build`,
-    );
-  }
-  const filterText = readFileSync(filterFilePath, "utf8");
 
   const toolchain = await getToolchain();
   const session = createSession({

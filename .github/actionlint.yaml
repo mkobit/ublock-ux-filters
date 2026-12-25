@@ -1,0 +1,6 @@
+profile: correctness
+paths:
+  .github/workflows/release*.yml:
+    ignore:
+      # Release jobs are disabled on purpose until publishing starts.
+      - 'constant expression "false" in condition'

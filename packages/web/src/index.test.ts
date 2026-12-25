@@ -205,6 +205,33 @@ describe("@ubdf/web", () => {
     );
   });
 
+  test("emits _headers and falls back to WEB_BASE_URL", async () => {
+    const rootDir = await makeTempWorkspace();
+    await writeFixture(rootDir);
+    const previous = process.env.WEB_BASE_URL;
+    process.env.WEB_BASE_URL = "https://env.example.org";
+    try {
+      await runCli(["build", "--dist", "dist", "--out", "dist-web"], rootDir);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WEB_BASE_URL;
+      } else {
+        process.env.WEB_BASE_URL = previous;
+      }
+    }
+    const outDir = join(rootDir, "dist-web");
+    const headers = await Bun.file(join(outDir, "_headers")).text();
+    expect(headers).toContain("X-Content-Type-Options: nosniff");
+    expect(headers).toContain("/*.txt\n  Access-Control-Allow-Origin: *");
+    expect(headers).toContain(
+      "/manifest.json\n  Access-Control-Allow-Origin: *",
+    );
+    const html = await Bun.file(join(outDir, "index.html")).text();
+    expect(html).toContain('data-base-url="https://env.example.org/"');
+    const appJs = await Bun.file(join(outDir, "app.js")).text();
+    expect(appJs).toContain("selectedIds.map(encodeURIComponent)");
+  });
+
   test("fails with a clear error when manifest.json is missing", async () => {
     const rootDir = await makeTempWorkspace();
     await expect(
@@ -737,7 +764,7 @@ describe("@ubdf/web", () => {
     expect(preselected.subscribeLink.getAttribute("aria-disabled")).toBeNull();
     expect(preselected.subscribeLink.getAttribute("href")).toBe(
       `abp:subscribe?location=${encodeURIComponent(
-        "https://filters.example.test/ublock-ux-filters/custom.txt?include=alpha.com::clean,zeta.org::minimal",
+        "https://filters.example.test/ublock-ux-filters/custom.txt?include=alpha.com%3A%3Aclean,zeta.org%3A%3Aminimal",
       )}&title=${encodeURIComponent("uBlock UX filters: custom")}`,
     );
 
@@ -760,14 +787,14 @@ describe("@ubdf/web", () => {
     );
     expect(interactive.subscribeLink.getAttribute("href")).toBe(
       `abp:subscribe?location=${encodeURIComponent(
-        "https://cdn.example.org/ublock/custom.txt?include=alpha.com::clean,zeta.org::minimal",
+        "https://cdn.example.org/ublock/custom.txt?include=alpha.com%3A%3Aclean,zeta.org%3A%3Aminimal",
       )}&title=${encodeURIComponent("uBlock UX filters: custom")}`,
     );
 
     interactive.copyUrlButton.dispatch("click");
     await Promise.resolve();
     expect(interactive.copiedTexts.at(-1)).toBe(
-      "https://cdn.example.org/ublock/custom.txt?include=alpha.com::clean,zeta.org::minimal",
+      "https://cdn.example.org/ublock/custom.txt?include=alpha.com%3A%3Aclean,zeta.org%3A%3Aminimal",
     );
     expect(interactive.statusNode.textContent).toBe("Copied custom list URL");
 

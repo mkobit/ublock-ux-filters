@@ -63,7 +63,9 @@ type ErrorCode =
   | "LINT_FAILED"
   | "MISSING_INCLUDE"
   | "INCLUDE_CYCLE"
-  | "ALIAS_CONFLICT";
+  | "ALIAS_CONFLICT"
+  | "ORPHAN_FRAGMENT"
+  | "MISSING_PACKAGE_JSON";
 
 export class FilterBuildError extends Error {
   constructor(
@@ -402,34 +404,6 @@ async function readHostMetas(root: string, onlyHost?: string) {
   return hosts;
 }
 
-async function readHosts(
-  root: string,
-  adapter: FilterParserAdapter,
-  onlyHost?: string,
-  cache?: IncrementalCache,
-  previousEntries?: Record<string, unknown>,
-) {
-  const hosts = [];
-  for (const { hostDir, meta } of await readHostMetas(root, onlyHost)) {
-    const fragments = [];
-    for (const variant of Object.keys(meta.variants).sort()) {
-      fragments.push(
-        await readFragment(
-          root,
-          hostDir,
-          meta,
-          variant,
-          adapter,
-          cache,
-          previousEntries,
-        ),
-      );
-    }
-    hosts.push({ meta, fragments });
-  }
-  return hosts;
-}
-
 function assertLint(reports: LintReport[]) {
   const errors = reports.flatMap(({ filePath, errors }) =>
     errors.map(
@@ -441,15 +415,146 @@ function assertLint(reports: LintReport[]) {
   }
 }
 
+async function collectUboFiles(
+  root: string,
+  hostDir: string,
+  currentDir: string,
+): Promise<string[]> {
+  const results: string[] = [];
+  for (const name of await list(root, currentDir)) {
+    if (name.startsWith(".") || name === "dist" || name === "node_modules") {
+      continue;
+    }
+    const fullPath = join(currentDir, name);
+    await rejectSymlinks(root, fullPath);
+    const info = await status(fullPath);
+    if (info?.isDirectory()) {
+      results.push(...(await collectUboFiles(root, hostDir, fullPath)));
+    } else if (info?.isFile() && name.endsWith(".ubo")) {
+      results.push(relative(hostDir, fullPath).split(sep).join("/"));
+    }
+  }
+  return results;
+}
+
+async function validateHostPackageFiles(
+  root: string,
+  hostDir: string,
+  meta: HostMeta,
+): Promise<void> {
+  const packageJsonPath = join(hostDir, "package.json");
+  await rejectSymlinks(root, packageJsonPath);
+  if (!(await status(packageJsonPath))?.isFile()) {
+    throw new FilterBuildError(
+      "MISSING_PACKAGE_JSON",
+      `${hostDir}: missing required package.json`,
+    );
+  }
+
+  const declared = new Set(
+    Object.values(meta.variants).map((variant) => variant.file),
+  );
+  const found = await collectUboFiles(root, hostDir, hostDir);
+  for (const relPath of found) {
+    if (!declared.has(relPath)) {
+      throw new FilterBuildError(
+        "ORPHAN_FRAGMENT",
+        `${join(hostDir, relPath)}: orphaned .ubo file not declared in filter.toml`,
+      );
+    }
+  }
+}
+
 export async function lintWorkspace(
   rootDir: string,
   adapter: FilterParserAdapter,
-  host?: string,
+  onlyHost?: string,
 ) {
-  const hosts = await readHosts(await realpath(rootDir), adapter, host);
-  assertLint(
-    hosts.flatMap(({ fragments }) => fragments.map(({ report }) => report)),
-  );
+  const root = await realpath(rootDir);
+  if (onlyHost !== undefined) {
+    const token = splitFilterToken(onlyHost);
+    if (token === null || token.variant !== undefined) {
+      throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
+    }
+  }
+
+  const packages = await readHostMetas(root);
+  if (
+    onlyHost !== undefined &&
+    !packages.some(({ meta }) => meta.host === onlyHost)
+  ) {
+    throw new FilterBuildError("INVALID_META", `Unknown host: ${onlyHost}`);
+  }
+
+  const hosts = new Map<string, HostMeta>();
+  const entries = new Map<CanonicalFilterId, CompiledEntry>();
+  for (const { hostDir, meta } of packages) {
+    if (onlyHost === undefined || meta.host === onlyHost) {
+      await validateHostPackageFiles(root, hostDir, meta);
+    }
+    hosts.set(meta.host, meta);
+    for (const variant of Object.keys(meta.variants).sort()) {
+      const description = meta.variants[variant]!;
+      const id = filterId(meta.host, variant);
+      entries.set(id, {
+        id,
+        host: meta.host,
+        variant,
+        description: description.description,
+        tags: description.tags,
+        resolvedIncludes: description.includes ?? [],
+        fragmentPath: `raw/${meta.host}/${variant}.txt`,
+        ruleCount: 0,
+        sha256: "",
+      });
+    }
+  }
+
+  const aliases = compileAliases([...hosts.values()], entries);
+  for (const entry of entries.values()) {
+    entry.resolvedIncludes = entry.resolvedIncludes.map(
+      (id) => aliases.get(id) ?? id,
+    );
+  }
+
+  const requested = [...entries.values()]
+    .filter((entry) => onlyHost === undefined || entry.host === onlyHost)
+    .map((entry) => entry.id);
+  const relevant = new Set(orderEntries(requested, entries));
+
+  const reports: LintReport[] = [];
+  for (const { hostDir, meta } of packages) {
+    for (const variant of Object.keys(meta.variants).sort()) {
+      const id = filterId(meta.host, variant);
+      if (!relevant.has(id)) continue;
+      const fragment = await readFragment(root, hostDir, meta, variant, adapter);
+      reports.push(fragment.report);
+    }
+  }
+  assertLint(reports);
+
+  if (onlyHost === undefined) {
+    const directory = join(root, "sets");
+    for (const filename of await list(root, directory)) {
+      if (!filename.endsWith(".toml")) continue;
+      const path = join(directory, filename);
+      const raw = await readText(root, path);
+      let set: FilterSetMeta;
+      try {
+        set = parseFilterSetMeta(
+          Bun.TOML.parse(raw),
+          basename(filename, ".toml"),
+        );
+      } catch (error) {
+        throw new FilterBuildError(
+          "INVALID_SET",
+          `${path}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      const members = selectMembers(set, hosts, entries, aliases);
+      orderEntries(members, entries);
+    }
+  }
 }
 
 function filterId(host: string, variant: string): CanonicalFilterId {

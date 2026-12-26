@@ -4,12 +4,50 @@
 [![CalVer](https://img.shields.io/badge/CalVer-YEAR.DATE.SEQUENCE-blue)](#release-versions)
 
 This project builds plain-text uBlock Origin lists that change how websites look and behave.
-The first filters apply a GitHub Dark theme to eBay, Hacker News, and Hacker News search on Algolia.
+The current filters cover three sites:
 
-- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one.
-- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode`.
+- [`filters/ebay.com/`](filters/ebay.com/) applies a GitHub Dark theme to eBay (`dark-mode-github-dark`, tag `dark-mode`).
+- [`filters/news.ycombinator.com/`](filters/news.ycombinator.com/) applies a GitHub Dark theme to Hacker News and Algolia Search (`dark-mode-github-dark`, tag `dark-mode`).
+- [`filters/reddit.com/`](filters/reddit.com/) removes unauthenticated login modals and sign-in overlays on Reddit (`no-login-modals`, tags `ux`, `anti-nag`, `login-wall`).
 
-Both lists currently contain the same two site variants.
+The compiler generates two subscription sets:
+
+- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one (`ebay.com`, `news.ycombinator.com`, and `reddit.com`).
+- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode` (`ebay.com` and `news.ycombinator.com`).
+
+Both sets include the two dark-mode variants (`ebay.com` and `news.ycombinator.com`).
+`all-defaults` also includes `reddit.com::no-login-modals`.
+
+## Use the lists in uBlock Origin
+
+Primary serving uses Cloudflare Workers Static Assets (built into `dist-web/` and configured in [`wrangler.jsonc`](wrangler.jsonc)).
+Live Cloudflare catalog URLs will be linked here after deployment completes.
+Public GitHub Releases remain paused during bootstrap.
+
+### Install a list
+
+1. Open the uBlock Origin dashboard.
+2. Select the **Filter lists** tab.
+3. Expand **Custom** and select **Import...**.
+4. Paste the subscription URL for the set you want (for example, `all-defaults.txt` or `dark-mode.txt`), or click a **Subscribe** link in the web catalog.
+5. Select **Apply changes**.
+
+### Confirm visually
+
+1. Open a supported site (for example, `https://news.ycombinator.com/`, `https://www.ebay.com/`, or `https://www.reddit.com/`).
+2. Reload the page.
+3. Confirm that the dark theme or login-modal removal rules are active.
+
+### Refresh a list
+
+1. Open the uBlock Origin dashboard and select **Filter lists**.
+2. Select **Update now** (or click the clock icon next to the list to force a refresh).
+
+### Disable or remove a list
+
+1. Open the uBlock Origin dashboard and select **Filter lists**.
+2. Clear the checkbox next to the list to disable it temporarily, or click the trash icon to remove it.
+3. Select **Apply changes** and reload the site.
 
 ## Build the lists
 
@@ -26,19 +64,14 @@ For repeat builds, use `mise exec -- bun run build --incremental` to reuse uncha
 
 ### Build the web catalog
 
-After `mise exec -- bun run build`, generate the static filter catalog in `dist-web/` from `dist/`:
-
-```sh
-mise exec -- bun run build:web
-```
-
-Pass `--base-url <url>` to emit canonical `abp:subscribe` links for a deployed host:
+After `mise exec -- bun run build`, generate the static filter catalog in `dist-web/` from `dist/`.
+Pass `--base-url <url>` or set `WEB_BASE_URL` so the build can emit canonical `abp:subscribe` links (the command fails early if neither is set):
 
 ```sh
 mise exec -- bun run build:web --base-url https://example.com
 ```
 
-Run `mise exec -- bun run dev:web` to build and preview the catalog locally (including `/custom.txt?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
+Run `mise exec -- bun run dev:web` to build (with `http://localhost:8787`) and preview the catalog locally (including `/custom.txt?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
 
 ## Add and validate a filter variant
 
@@ -107,7 +140,10 @@ mise exec -- bun packages/builder/src/index.ts build --host news.ycombinator.com
 
 ## Workspace packages
 
-- [`packages/schema`](packages/schema/): descriptor types and runtime validation for `filter.toml` and `sets/*.toml`.
+Internal tooling and libraries under `packages/*` use the `@ubdf/*` scope.
+Per-host filter packages under `filters/*` use the `@ublock-ux-filters/*` scope (for example, `@ublock-ux-filters/ebay.com`, `@ublock-ux-filters/news.ycombinator.com`, and `@ublock-ux-filters/reddit.com`).
+
+- [`packages/schema`](packages/schema/): descriptor types, manifest types, `stripFragmentHeaders`, and runtime validation for `filter.toml` and `sets/*.toml`.
 - [`packages/builder`](packages/builder/): `.ubo` linter (`@adguard/aglint`) and subscription compiler writing to `dist/`.
 - [`packages/web`](packages/web/): static filter catalog generator writing to `dist-web/`.
 - [`packages/preview`](packages/preview/): isolated Firefox and uBlock Origin preview, headless 3-way capture, and README demo recorder.
@@ -138,7 +174,7 @@ Each host can declare `[preview]` in `filter.toml` with a `ci` flag and `[[previ
 
 ## Subscription publishing
 
-> **Status: Paused / deprecated.** Public GitHub releases are paused while repository automation, validation, build harness, CI/CD, and serving infrastructure are bootstrapped and aligned. Do not trigger or publish releases until the bootstrap workstream is complete.
+> **Status: Paused.** Primary serving is Cloudflare Workers Static Assets (configured in [`wrangler.jsonc`](wrangler.jsonc)). Public GitHub Releases remain paused while repository automation, validation, build harness, CI/CD, and serving infrastructure are bootstrapped and aligned. Do not trigger or publish GitHub releases until the bootstrap workstream is complete.
 
 Each GitHub release contains all manifest-listed subscription files and `dist-bundle.tar.gz`.
 After the first public release, use the [latest `all-defaults.txt` URL](https://github.com/mkobit/ublock-ux-filters/releases/latest/download/all-defaults.txt) to receive updates.

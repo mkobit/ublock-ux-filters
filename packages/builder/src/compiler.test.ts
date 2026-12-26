@@ -737,7 +737,12 @@ test("lintWorkspace rejects invalid sets, unknown set members, alias conflicts, 
   // Set referencing unknown filter
   await fixture(async (root) => {
     await writeHost(root, "a.example");
-    await writeSet(root, "bad-ref", "explicit", 'include = ["missing.example"]');
+    await writeSet(
+      root,
+      "bad-ref",
+      "explicit",
+      'include = ["missing.example"]',
+    );
     await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
       code: "INVALID_SET",
     });

@@ -527,7 +527,13 @@ export async function lintWorkspace(
     for (const variant of Object.keys(meta.variants).sort()) {
       const id = filterId(meta.host, variant);
       if (!relevant.has(id)) continue;
-      const fragment = await readFragment(root, hostDir, meta, variant, adapter);
+      const fragment = await readFragment(
+        root,
+        hostDir,
+        meta,
+        variant,
+        adapter,
+      );
       reports.push(fragment.report);
     }
   }

@@ -180,6 +180,21 @@ Automated `YEAR.DATE.SEQUENCE` releases use a distinct format, so existing tags 
 After `mise exec -- bun run build`, run `mise exec -- bun run stage:release` to stage manifest-listed set files and `dist-bundle.tar.gz` under a unique `.artifacts/release/<version>-*/` directory.
 The command prints the new output path, keeps earlier output directories, and requires GNU tar.
 
+## Dependency and GitHub Actions updates
+
+Dependabot checks `bun` and `github-actions` dependencies weekly with a 21-day cooldown (configured in [`.github/dependabot.yml`](.github/dependabot.yml)).
+Merge dependency update pull requests manually; do not enable auto-merge for automated updates.
+
+GitHub Actions references are pinned in [`.github/workflows/actions.lock`](.github/workflows/actions.lock) and checked by the `Verify actions lockfile` CI job ([`.github/workflows/actions-lock.yml`](.github/workflows/actions-lock.yml)).
+When you add or update an action in a workflow (or review a Dependabot Actions PR):
+
+```sh
+gh actions-lock
+mise exec -- actionlint
+```
+
+Commit the updated `.github/workflows/actions.lock` together with the workflow changes.
+
 ## Pull requests
 
 Open a pull request for changes to `main`.

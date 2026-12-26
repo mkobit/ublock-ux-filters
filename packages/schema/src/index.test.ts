@@ -107,6 +107,51 @@ describe("Host descriptors", () => {
       { ...host, aliases: { old: "ebay.com::" } },
       /aliases/,
     ],
+    [
+      "An unknown top-level host key is present",
+      { ...host, extra_field: true },
+      /extra_field.*known field/,
+    ],
+    [
+      "An unknown variant key is present",
+      {
+        ...host,
+        variants: {
+          "dark-mode-github-dark": { ...variant, extra_variant_key: "x" },
+        },
+      },
+      /extra_variant_key.*known field/,
+    ],
+    [
+      "An allowed_domains entry is invalid",
+      { ...host, allowed_domains: ["not a domain"] },
+      /allowed_domains/,
+    ],
+    [
+      "An allowed_domains entry is a bare TLD",
+      { ...host, allowed_domains: ["com"] },
+      /allowed_domains/,
+    ],
+    [
+      "An allowed_domains wildcard is empty",
+      { ...host, allowed_domains: [".*"] },
+      /allowed_domains/,
+    ],
+    [
+      "An allowed_domains entry uses an unsupported wildcard prefix",
+      { ...host, allowed_domains: ["*.ebay.com"] },
+      /allowed_domains/,
+    ],
+    [
+      "A variant tag is not a lowercase slug",
+      {
+        ...host,
+        variants: {
+          "dark-mode-github-dark": { ...variant, tags: ["Dark_Mode"] },
+        },
+      },
+      /tags\[0\].*slug/,
+    ],
   ] as const)("%s", (_, raw, field) => {
     expect(() => parseHostMeta(raw, "ebay.com")).toThrow(field);
   });
@@ -255,6 +300,23 @@ describe("Host descriptors", () => {
       },
       /wait_for/,
     ],
+    [
+      "Unknown preview key",
+      {
+        extra_preview: true,
+        targets: [{ url: "https://www.ebay.com/", label: "home" }],
+      },
+      /extra_preview.*known field/,
+    ],
+    [
+      "Unknown preview target key",
+      {
+        targets: [
+          { url: "https://www.ebay.com/", label: "home", extra_target: true },
+        ],
+      },
+      /extra_target.*known field/,
+    ],
   ] as const)("Rejects preview: %s", (_, preview, field) => {
     expect(() => parseHostMeta({ ...host, preview }, "ebay.com")).toThrow(
       field,
@@ -335,6 +397,41 @@ describe("Set descriptors", () => {
       "An exclusion has the wrong type",
       { ...set, mode: "all-defaults", exclude: "ebay.com" },
       /exclude/,
+    ],
+    [
+      "An unknown set key is present",
+      { ...set, mode: "all-defaults", extra_set: 1 },
+      /extra_set.*known field/,
+    ],
+    [
+      "Tag mode has a non-slug tag",
+      { ...set, mode: "tag", tag: "Dark_Mode" },
+      /tag.*slug/,
+    ],
+    [
+      "All-defaults mode includes a stray tag",
+      { ...set, mode: "all-defaults", tag: "dark-mode" },
+      /tag.*omitted/,
+    ],
+    [
+      "Explicit mode includes a stray tag",
+      {
+        ...set,
+        mode: "explicit",
+        tag: "dark-mode",
+        include: ["ebay.com"],
+      },
+      /tag.*omitted/,
+    ],
+    [
+      "Explicit mode is missing include",
+      { ...set, mode: "explicit" },
+      /include/,
+    ],
+    [
+      "Explicit mode has an empty include array",
+      { ...set, mode: "explicit", include: [] },
+      /include.*nonempty/,
     ],
   ] as const)("%s", (_, raw, field) => {
     expect(() => parseFilterSetMeta(raw, "dark-mode")).toThrow(field);

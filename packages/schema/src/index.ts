@@ -41,6 +41,27 @@ export interface FilterSetMeta {
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+const HOST_KEYS = new Set([
+  "host",
+  "display_name",
+  "allowed_domains",
+  "default_variant",
+  "variants",
+  "aliases",
+  "preview",
+]);
+const VARIANT_KEYS = new Set(["file", "description", "tags", "includes"]);
+const PREVIEW_KEYS = new Set(["ci", "targets"]);
+const PREVIEW_TARGET_KEYS = new Set(["url", "label", "ci", "wait_for"]);
+const FILTER_SET_KEYS = new Set([
+  "name",
+  "description",
+  "mode",
+  "tag",
+  "include",
+  "exclude",
+]);
+
 function isHost(value: string): boolean {
   return (
     value.length <= 253 &&
@@ -48,8 +69,28 @@ function isHost(value: string): boolean {
   );
 }
 
+function isAllowedDomainPattern(value: string): boolean {
+  if (value.endsWith(".*")) {
+    const prefix = value.slice(0, -2);
+    return prefix !== "" && isHost(prefix);
+  }
+  return value.includes(".") && isHost(value);
+}
+
 function invalid(field: string, expected: string): never {
   throw new TypeError(`${field} must be ${expected}`);
+}
+
+function assertAllowedKeys(
+  raw: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  field: string,
+): void {
+  for (const key of Object.keys(raw)) {
+    if (!allowed.has(key)) {
+      invalid(`${field}.${key}`, "a known field");
+    }
+  }
 }
 
 function readRecord(value: unknown, field: string): Record<string, unknown> {
@@ -68,6 +109,22 @@ function readText(value: unknown, field: string): string {
     return invalid(field, "a nonempty string");
   }
   return value;
+}
+
+function readSlug(value: unknown, field: string): string {
+  const text = readText(value, field);
+  if (!slug.test(text)) {
+    return invalid(field, "a lowercase slug identifier");
+  }
+  return text;
+}
+
+function readAllowedDomain(value: unknown, field: string): string {
+  const pattern = readText(value, field);
+  if (!isAllowedDomainPattern(pattern)) {
+    return invalid(field, "a domain or wildcard domain pattern");
+  }
+  return pattern;
 }
 
 function readList<T>(
@@ -114,6 +171,7 @@ function readInclude(value: unknown, field: string): CanonicalFilterId {
 
 function readVariant(value: unknown, field: string): VariantMeta {
   const raw = readRecord(value, field);
+  assertAllowedKeys(raw, VARIANT_KEYS, field);
   const file = readText(raw.file, `${field}.file`);
   if (
     !file.endsWith(".ubo") ||
@@ -130,7 +188,7 @@ function readVariant(value: unknown, field: string): VariantMeta {
   const result: VariantMeta = {
     file,
     description: readText(raw.description, `${field}.description`),
-    tags: readList(raw.tags, `${field}.tags`, readText),
+    tags: readList(raw.tags, `${field}.tags`, readSlug),
   };
   if (raw.includes !== undefined) {
     result.includes = readList(raw.includes, `${field}.includes`, readInclude);
@@ -191,6 +249,7 @@ function readPreviewTarget(
   seenLabels: Set<string>,
 ): PreviewTargetMeta {
   const raw = readRecord(value, field);
+  assertAllowedKeys(raw, PREVIEW_TARGET_KEYS, field);
   const urlText = readText(raw.url, `${field}.url`);
   let parsed: URL;
   try {
@@ -233,6 +292,7 @@ function readPreviewTarget(
 
 function readPreview(value: unknown, allowedDomains: string[]): PreviewMeta {
   const raw = readRecord(value, "preview");
+  assertAllowedKeys(raw, PREVIEW_KEYS, "preview");
   const seenLabels = new Set<string>();
   const targets = readList(raw.targets, "preview.targets", (item, itemField) =>
     readPreviewTarget(item, itemField, allowedDomains, seenLabels),
@@ -257,6 +317,7 @@ function readAlias(value: unknown, field: string): string {
 
 export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   const raw = readRecord(value, "Host descriptor");
+  assertAllowedKeys(raw, HOST_KEYS, "Host descriptor");
   const host = readText(raw.host, "host");
   if (!isHost(host) || host !== dirHost) {
     return invalid("host", "a hostname that matches its directory name");
@@ -278,7 +339,7 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   const allowedDomains = readList(
     raw.allowed_domains,
     "allowed_domains",
-    readText,
+    readAllowedDomain,
   );
   if (allowedDomains.length === 0) {
     return invalid("allowed_domains", "an array with at least one domain");
@@ -317,6 +378,7 @@ export function parseFilterSetMeta(
   fileStem: string,
 ): FilterSetMeta {
   const raw = readRecord(value, "Set descriptor");
+  assertAllowedKeys(raw, FILTER_SET_KEYS, "Set descriptor");
   const name = readText(raw.name, "name");
   if (!slug.test(name) || name !== fileStem) {
     return invalid(
@@ -335,10 +397,18 @@ export function parseFilterSetMeta(
     description: readText(raw.description, "description"),
     mode,
   };
-  if (mode === "tag" || raw.tag !== undefined) {
-    result.tag = readText(raw.tag, "tag");
+  if (mode === "tag") {
+    result.tag = readSlug(raw.tag, "tag");
+  } else if (raw.tag !== undefined) {
+    return invalid("tag", "omitted unless mode is tag");
   }
-  if (raw.include !== undefined) {
+  if (mode === "explicit") {
+    const include = readList(raw.include, "include", readFilterToken);
+    if (include.length === 0) {
+      return invalid("include", "a nonempty array when mode is explicit");
+    }
+    result.include = include;
+  } else if (raw.include !== undefined) {
     result.include = readList(raw.include, "include", readFilterToken);
   }
   if (raw.exclude !== undefined) {

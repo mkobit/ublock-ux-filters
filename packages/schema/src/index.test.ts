@@ -4,6 +4,7 @@ import {
   parseFilterSetMeta,
   parseHostMeta,
   splitFilterToken,
+  stripFragmentHeaders,
 } from "./index.ts";
 
 const variant = {
@@ -374,4 +375,23 @@ describe("matchesAllowedDomain", () => {
       expect(matchesAllowedDomain(hostname, pattern)).toBe(expected);
     },
   );
+});
+
+describe("stripFragmentHeaders", () => {
+  test("Removes BOM, normalizes CRLF, and strips metadata header lines", () => {
+    const raw = [
+      "\uFEFF[Adblock Plus 2.0]",
+      "! Title: example.com/minimal",
+      "! Expires: 1 day",
+      "! Version: abc1234",
+      "! Homepage: https://example.com",
+      "! Keep this comment",
+      "example.com##.banner",
+      "",
+    ].join("\r\n");
+
+    expect(stripFragmentHeaders(raw)).toBe(
+      "! Keep this comment\nexample.com##.banner\n",
+    );
+  });
 });

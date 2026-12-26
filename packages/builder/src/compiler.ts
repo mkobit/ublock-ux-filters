@@ -23,7 +23,10 @@ import {
   parseFilterSetMeta,
   parseHostMeta,
   splitFilterToken,
+  stripFragmentHeaders,
 } from "@ubdf/schema";
+
+export { stripFragmentHeaders };
 
 export interface LintReport {
   filePath: string;
@@ -224,7 +227,6 @@ async function writeCache(root: string, path: string, value: IncrementalCache) {
 async function sharedFingerprint(root: string) {
   const paths = [
     "bun.lock",
-    "bunfig.toml",
     "mise.toml",
     "package.json",
     "tsconfig.json",
@@ -509,13 +511,6 @@ export function orderEntries(
   }
   members.forEach(visit);
   return [...ordered];
-}
-
-export function stripFragmentHeaders(fragment: string): string {
-  return fragment.replace(
-    /^(?:\[Adblock[^\n]*\]|!\s*(?:Title|Expires|Version|Homepage):[^\n]*)\n/gim,
-    "",
-  );
 }
 
 export function composeFragments(

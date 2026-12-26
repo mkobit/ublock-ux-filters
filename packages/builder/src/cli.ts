@@ -22,6 +22,20 @@ function parseSourceDateEpoch(value: string): string {
   return new Date(seconds * 1000).toISOString();
 }
 
+async function readAglintCacheKey(): Promise<string> {
+  const pkgPath = new URL(
+    "../node_modules/@adguard/aglint/package.json",
+    import.meta.url,
+  );
+  const pkg = (await Bun.file(pkgPath).json()) as { version?: unknown };
+  if (typeof pkg.version !== "string" || pkg.version.trim() === "") {
+    throw new Error(
+      `Could not determine installed @adguard/aglint version from ${fileURLToPath(pkgPath)}`,
+    );
+  }
+  return `aglint-${pkg.version}`;
+}
+
 export async function runCli(args: string[], adapter: FilterParserAdapter) {
   const [command] = args;
   if (command !== "build" && command !== "lint") throw new Error(usage);
@@ -77,7 +91,9 @@ export async function runCli(args: string[], adapter: FilterParserAdapter) {
       outDir,
       gitSha,
       homepageUrl,
-      ...(incremental ? { incremental: true, cacheKey: "aglint-v2" } : {}),
+      ...(incremental
+        ? { incremental: true, cacheKey: await readAglintCacheKey() }
+        : {}),
       ...(generatedAt === undefined ? {} : { generatedAt }),
     },
     adapter,

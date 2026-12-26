@@ -1,37 +1,11 @@
-export interface ManifestHost {
-  displayName: string;
-  defaultVariant?: string;
-  variants: string[];
-}
+import type {
+  BuildManifest,
+  ManifestEntry,
+  ManifestHost,
+  ManifestSet,
+} from "../../schema/src/index.ts";
 
-export interface ManifestSet {
-  name: string;
-  description: string;
-  setPath: string;
-  members: string[];
-}
-
-export interface ManifestEntry {
-  id: string;
-  host: string;
-  variant: string;
-  description: string;
-  tags: string[];
-  resolvedIncludes: string[];
-  fragmentPath: string;
-  ruleCount: number;
-  sha256: string;
-}
-
-export interface BuildManifest {
-  version: string;
-  generatedAt: string;
-  expires: string;
-  hosts: Record<string, ManifestHost>;
-  sets: Record<string, ManifestSet>;
-  aliases: Record<string, string>;
-  entries: Record<string, ManifestEntry>;
-}
+export type { BuildManifest, ManifestEntry, ManifestHost, ManifestSet };
 
 export interface VariantCatalogItem {
   entry: ManifestEntry;

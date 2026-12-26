@@ -11,6 +11,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
         - 'jdx/mise-action@v5.4.0'
+    '.github/workflows/deploy-web.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'jdx/mise-action@v5.4.0'
     '.github/workflows/release-please.yml':
         - 'actions/checkout@v7.0.1'
         - 'googleapis/release-please-action@v5.0.2'

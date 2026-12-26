@@ -64,19 +64,14 @@ For repeat builds, use `mise exec -- bun run build --incremental` to reuse uncha
 
 ### Build the web catalog
 
-After `mise exec -- bun run build`, generate the static filter catalog in `dist-web/` from `dist/`:
-
-```sh
-mise exec -- bun run build:web
-```
-
-Pass `--base-url <url>` to emit canonical `abp:subscribe` links for a deployed host:
+After `mise exec -- bun run build`, generate the static filter catalog in `dist-web/` from `dist/`.
+Pass `--base-url <url>` or set `WEB_BASE_URL` so the build can emit canonical `abp:subscribe` links (the command fails early if neither is set):
 
 ```sh
 mise exec -- bun run build:web --base-url https://example.com
 ```
 
-Run `mise exec -- bun run dev:web` to build and preview the catalog locally (including `/custom.txt?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
+Run `mise exec -- bun run dev:web` to build (with `http://localhost:8787`) and preview the catalog locally (including `/custom.txt?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
 
 ## Add and validate a filter variant
 

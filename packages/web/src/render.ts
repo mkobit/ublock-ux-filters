@@ -18,10 +18,8 @@ export interface VariantCatalogItem {
 export interface RenderCatalogInput {
   manifest: BuildManifest;
   variants: VariantCatalogItem[];
-  baseUrl?: string;
+  baseUrl: string;
 }
-
-export const FALLBACK_BASE_URL = "https://mkobit.github.io/ublock-ux-filters/";
 
 export function escapeHtml(value: string): string {
   return value
@@ -34,16 +32,25 @@ export function escapeHtml(value: string): string {
 
 export function normalizeBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim();
+  if (!trimmed) {
+    throw new Error("Base URL must not be empty.");
+  }
   const withSlash = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
-  return new URL(withSlash).toString();
+  const parsed = new URL(withSlash);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(
+      `Invalid base URL protocol "${parsed.protocol}". Expected http: or https:.`,
+    );
+  }
+  return parsed.toString();
 }
 
 export function buildSubscribeHref(
   relativePath: string,
   title: string,
-  baseUrl?: string,
+  baseUrl: string,
 ): string {
-  const effectiveBase = baseUrl ? normalizeBaseUrl(baseUrl) : FALLBACK_BASE_URL;
+  const effectiveBase = normalizeBaseUrl(baseUrl);
   const locationUrl = new URL(relativePath, effectiveBase).toString();
   return `abp:subscribe?location=${encodeURIComponent(locationUrl)}&title=${encodeURIComponent(title)}`;
 }
@@ -58,7 +65,7 @@ function collectTags(variants: readonly VariantCatalogItem[]): string[] {
   return [...tags].sort((left, right) => left.localeCompare(right));
 }
 
-function renderSetCard(set: ManifestSet, baseUrl?: string): string {
+function renderSetCard(set: ManifestSet, baseUrl: string): string {
   const title = `uBlock UX filters: ${set.name}`;
   const subscribeHref = buildSubscribeHref(set.setPath, title, baseUrl);
   const memberLabel =
@@ -91,7 +98,7 @@ function renderAssetGallery(
   return [`  <div class="asset-gallery">`, ...images, `  </div>`].join("\n");
 }
 
-function renderVariantCard(item: VariantCatalogItem, baseUrl?: string): string {
+function renderVariantCard(item: VariantCatalogItem, baseUrl: string): string {
   const { entry, displayName, isDefault, rulesText, assets } = item;
   const title = `${displayName} (${entry.variant})`;
   const subscribeHref = buildSubscribeHref(entry.fragmentPath, title, baseUrl);
@@ -150,7 +157,7 @@ export function renderHtml(input: RenderCatalogInput): string {
     left.name.localeCompare(right.name),
   );
   const tags = collectTags(variants);
-  const normalizedBaseUrl = baseUrl ? normalizeBaseUrl(baseUrl) : "";
+  const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
 
   const tagButtons = [
     `<button type="button" class="tag-filter is-active" data-tag="" aria-pressed="true">All</button>`,
@@ -162,16 +169,18 @@ export function renderHtml(input: RenderCatalogInput): string {
 
   const setsHtml =
     sets.length > 0
-      ? sets.map((set) => renderSetCard(set, baseUrl)).join("\n")
+      ? sets.map((set) => renderSetCard(set, normalizedBaseUrl)).join("\n")
       : `<p class="empty-state">No subscription sets available.</p>`;
 
   const variantsHtml =
     variants.length > 0
-      ? variants.map((item) => renderVariantCard(item, baseUrl)).join("\n")
+      ? variants
+          .map((item) => renderVariantCard(item, normalizedBaseUrl))
+          .join("\n")
       : `<p class="empty-state">No filter variants available.</p>`;
 
   return `<!DOCTYPE html>
-<html lang="en"${normalizedBaseUrl ? ` data-base-url="${escapeHtml(normalizedBaseUrl)}"` : ""}>
+<html lang="en" data-base-url="${escapeHtml(normalizedBaseUrl)}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -214,7 +223,7 @@ export function renderHtml(input: RenderCatalogInput): string {
         </div>
         <div class="custom-list-actions">
           <button type="button" id="custom-copy-rules" class="button button-primary" disabled>Copy rules for My filters</button>
-          <a id="custom-subscribe-link" class="button button-secondary is-disabled" href="${escapeHtml(buildSubscribeHref("custom.txt", "uBlock UX filters: custom", baseUrl))}" aria-disabled="true" tabindex="-1">Subscribe to custom list</a>
+          <a id="custom-subscribe-link" class="button button-secondary is-disabled" href="${escapeHtml(buildSubscribeHref("custom.txt", "uBlock UX filters: custom", normalizedBaseUrl))}" aria-disabled="true" tabindex="-1">Subscribe to custom list</a>
           <button type="button" id="custom-copy-url" class="button button-secondary" disabled>Copy custom URL</button>
           <button type="button" id="custom-clear" class="button button-secondary" disabled>Clear selection</button>
         </div>
@@ -618,17 +627,10 @@ code {
 
 export function renderAppJs(): string {
   return `(() => {
-  const FALLBACK_BASE_URL = ${JSON.stringify(FALLBACK_BASE_URL)};
   const configuredBaseUrl = document.documentElement.dataset.baseUrl || "";
 
   function resolveBaseUrl() {
-    if (configuredBaseUrl) {
-      return configuredBaseUrl;
-    }
-    if (window.location.protocol === "file:") {
-      return FALLBACK_BASE_URL;
-    }
-    return window.location.href;
+    return configuredBaseUrl || window.location.href;
   }
 
   function resolveAssetUrl(relativePath) {

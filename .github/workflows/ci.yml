@@ -29,10 +29,14 @@ jobs:
       - run: actionlint
       - run: bun run build
       - run: bun run build:web
+        env:
+          WEB_BASE_URL: https://example.invalid
       - run: |
           outdir="$(mktemp -d)"
           trap 'rm -rf "$outdir"' EXIT
           bunx wrangler deploy --dry-run --outdir "$outdir"
+        env:
+          WEB_BASE_URL: https://example.invalid
       - run: bun test
       - run: bun run typecheck
 

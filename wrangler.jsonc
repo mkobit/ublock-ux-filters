@@ -8,9 +8,7 @@
   "assets": {
     "directory": "dist-web",
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/custom.txt"
-    ]
+    "run_worker_first": ["/custom.txt"]
   },
   "observability": {
     "enabled": true

@@ -1,4 +1,5 @@
-import type { BuildManifest, ManifestEntry } from "./render.ts";
+import type { BuildManifest, ManifestEntry } from "../../schema/src/index.ts";
+import { stripFragmentHeaders } from "../../schema/src/index.ts";
 
 export interface AssetsBinding {
   fetch(input: Request | string): Promise<Response>;
@@ -61,17 +62,6 @@ function resolveIncludeIds(
     }
   }
   return [...resolved].sort((left, right) => left.localeCompare(right));
-}
-
-function stripFragmentHeaders(fragment: string): string {
-  return fragment
-    .replace(/^\uFEFF/, "")
-    .replaceAll(/\r\n?/g, "\n")
-    .replace(
-      /^(?:\[Adblock[^\n]*\]|!\s*(?:Title|Expires|Version|Homepage):[^\n]*)\n/gim,
-      "",
-    )
-    .trim();
 }
 
 function isValidManifest(value: unknown): value is BuildManifest {
@@ -208,7 +198,7 @@ export async function handleCustomListRequest(
   ].join("\n");
 
   const sections = selectedEntries.map((entry, index) => {
-    const cleaned = stripFragmentHeaders(fragmentTexts[index] ?? "");
+    const cleaned = stripFragmentHeaders(fragmentTexts[index] ?? "").trim();
     return cleaned.length > 0
       ? `! --- ${entry.id} ---\n${cleaned}`
       : `! --- ${entry.id} ---`;

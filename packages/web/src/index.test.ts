@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalWebHandler, runCli } from "./index.ts";
 import type { BuildManifest } from "./render.ts";
-import { FALLBACK_BASE_URL, renderAppJs } from "./render.ts";
+import { renderAppJs } from "./render.ts";
 
 const tempDirs: string[] = [];
 
@@ -100,7 +100,18 @@ describe("@ubdf/web", () => {
     const rootDir = await makeTempWorkspace();
     await writeFixture(rootDir, { includeAssets: true });
 
-    await runCli(["build", "--dist", "dist", "--out", "dist-web"], rootDir);
+    await runCli(
+      [
+        "build",
+        "--dist",
+        "dist",
+        "--out",
+        "dist-web",
+        "--base-url",
+        "https://filters.example.test",
+      ],
+      rootDir,
+    );
 
     const outDir = join(rootDir, "dist-web");
     expect(await Bun.file(join(outDir, "index.html")).exists()).toBe(true);
@@ -156,7 +167,18 @@ describe("@ubdf/web", () => {
         '! Note: <script>evil()</script> & "quoted"\nexample.com##div[title="a&b"]\n',
     });
 
-    await runCli(["build", "--dist", "dist", "--out", "dist-web"], rootDir);
+    await runCli(
+      [
+        "build",
+        "--dist",
+        "dist",
+        "--out",
+        "dist-web",
+        "--base-url",
+        "https://filters.example.test",
+      ],
+      rootDir,
+    );
 
     const html = await Bun.file(join(rootDir, "dist-web/index.html")).text();
     expect(html).not.toContain("<script>alert(1)</script>");
@@ -168,33 +190,82 @@ describe("@ubdf/web", () => {
     );
   });
 
-  test("generates abp:subscribe links with and without --base-url", async () => {
+  test("fails early when neither --base-url nor WEB_BASE_URL is set", async () => {
+    const rootDir = await makeTempWorkspace();
+    const previous = process.env.WEB_BASE_URL;
+    delete process.env.WEB_BASE_URL;
+    try {
+      await expect(
+        runCli(["build", "--dist", "dist", "--out", "dist-web"], rootDir),
+      ).rejects.toThrow(/Missing base URL/);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WEB_BASE_URL;
+      } else {
+        process.env.WEB_BASE_URL = previous;
+      }
+    }
+  });
+
+  test("fails on invalid or non-http(s) base URLs", async () => {
+    const rootDir = await makeTempWorkspace();
+    await expect(
+      runCli(
+        [
+          "build",
+          "--dist",
+          "dist",
+          "--out",
+          "dist-web",
+          "--base-url",
+          "file:///tmp",
+        ],
+        rootDir,
+      ),
+    ).rejects.toThrow(/Invalid base URL protocol/);
+
+    await expect(
+      runCli(
+        [
+          "build",
+          "--dist",
+          "dist",
+          "--out",
+          "dist-web",
+          "--base-url",
+          "not-a-url",
+        ],
+        rootDir,
+      ),
+    ).rejects.toThrow();
+  });
+
+  test("generates canonical abp:subscribe links and prefers --base-url over WEB_BASE_URL", async () => {
     const rootDir = await makeTempWorkspace();
     await writeFixture(rootDir);
 
-    await runCli(
-      ["build", "--dist", "dist", "--out", "dist-web-default"],
-      rootDir,
-    );
-    const defaultHtml = await Bun.file(
-      join(rootDir, "dist-web-default/index.html"),
-    ).text();
-    const expectedFallbackSet = `abp:subscribe?location=${encodeURIComponent(`${FALLBACK_BASE_URL}sets/all-defaults.txt`)}&amp;title=${encodeURIComponent("uBlock UX filters: all-defaults")}`;
-    expect(defaultHtml).toContain(expectedFallbackSet);
-    expect(defaultHtml).not.toContain("data-base-url=");
-
-    await runCli(
-      [
-        "build",
-        "--dist",
-        "dist",
-        "--out",
-        "dist-web-custom",
-        "--base-url",
-        "https://filters.example.org/ublock",
-      ],
-      rootDir,
-    );
+    const previous = process.env.WEB_BASE_URL;
+    process.env.WEB_BASE_URL = "https://env.example.org";
+    try {
+      await runCli(
+        [
+          "build",
+          "--dist",
+          "dist",
+          "--out",
+          "dist-web-custom",
+          "--base-url",
+          "https://filters.example.org/ublock",
+        ],
+        rootDir,
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env.WEB_BASE_URL;
+      } else {
+        process.env.WEB_BASE_URL = previous;
+      }
+    }
     const customHtml = await Bun.file(
       join(rootDir, "dist-web-custom/index.html"),
     ).text();
@@ -205,7 +276,7 @@ describe("@ubdf/web", () => {
     );
   });
 
-  test("emits _headers and falls back to WEB_BASE_URL", async () => {
+  test("emits _headers and uses WEB_BASE_URL when --base-url is omitted", async () => {
     const rootDir = await makeTempWorkspace();
     await writeFixture(rootDir);
     const previous = process.env.WEB_BASE_URL;
@@ -235,7 +306,18 @@ describe("@ubdf/web", () => {
   test("fails with a clear error when manifest.json is missing", async () => {
     const rootDir = await makeTempWorkspace();
     await expect(
-      runCli(["build", "--dist", "missing-dist", "--out", "dist-web"], rootDir),
+      runCli(
+        [
+          "build",
+          "--dist",
+          "missing-dist",
+          "--out",
+          "dist-web",
+          "--base-url",
+          "https://filters.example.test",
+        ],
+        rootDir,
+      ),
     ).rejects.toThrow(/Missing build manifest at .*manifest\.json/);
   });
 
@@ -836,7 +918,18 @@ describe("@ubdf/web", () => {
   test("createLocalWebHandler serves built catalog files, custom lists, 404s, and blocks path traversal", async () => {
     const rootDir = await makeTempWorkspace();
     await writeFixture(rootDir, { includeAssets: true });
-    await runCli(["build", "--dist", "dist", "--out", "dist-web"], rootDir);
+    await runCli(
+      [
+        "build",
+        "--dist",
+        "dist",
+        "--out",
+        "dist-web",
+        "--base-url",
+        "https://filters.example.test",
+      ],
+      rootDir,
+    );
 
     const outDir = join(rootDir, "dist-web");
     const handler = createLocalWebHandler(outDir);

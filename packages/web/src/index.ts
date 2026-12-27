@@ -9,7 +9,12 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import type { BuildManifest, VariantCatalogItem } from "./render.ts";
-import { renderAppJs, renderCss, renderHtml } from "./render.ts";
+import {
+  normalizeBaseUrl,
+  renderAppJs,
+  renderCss,
+  renderHtml,
+} from "./render.ts";
 import worker from "./worker.ts";
 
 const usage =
@@ -31,7 +36,7 @@ const contentTypes: Record<string, string> = {
 export interface BuildWebOptions {
   distDir: string;
   outDir: string;
-  baseUrl?: string;
+  baseUrl: string;
   filtersDir?: string;
 }
 
@@ -100,6 +105,7 @@ export function renderHeaders(): string {
 }
 
 export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
+  const normalizedBaseUrl = normalizeBaseUrl(options.baseUrl);
   const distDir = resolve(options.distDir);
   const outDir = resolve(options.outDir);
   const filtersDir = options.filtersDir
@@ -186,7 +192,7 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
     const html = renderHtml({
       manifest,
       variants,
-      ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
+      baseUrl: normalizedBaseUrl,
     });
     await Bun.write(join(nextDir, "index.html"), html);
     await Bun.write(join(nextDir, "styles.css"), renderCss());
@@ -289,13 +295,21 @@ export async function runCli(
     );
     const distDir = resolve(cwd, options.get("--dist") ?? "dist");
     const outDir = resolve(cwd, options.get("--out") ?? "dist-web");
-    const baseUrl =
-      options.get("--base-url") ?? (process.env.WEB_BASE_URL || undefined);
+    const rawBaseUrl =
+      options.get("--base-url")?.trim() ||
+      process.env.WEB_BASE_URL?.trim() ||
+      "";
+    if (!rawBaseUrl) {
+      throw new Error(
+        "Missing base URL. Pass --base-url <url> or set WEB_BASE_URL.",
+      );
+    }
+    const baseUrl = normalizeBaseUrl(rawBaseUrl);
 
     await buildWebCatalog({
       distDir,
       outDir,
-      ...(baseUrl === undefined ? {} : { baseUrl }),
+      baseUrl,
     });
     return;
   }

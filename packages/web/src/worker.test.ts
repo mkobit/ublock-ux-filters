@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { BuildManifest } from "./render.ts";
+import type { BuildManifest } from "../../schema/src/index.ts";
 import worker, {
   handleCustomListRequest,
   MAX_FETCHED_FRAGMENTS,

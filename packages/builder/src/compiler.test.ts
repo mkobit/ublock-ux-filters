@@ -30,6 +30,10 @@ async function fixture(run: (root: string) => Promise<void>) {
 
 async function writeHost(root: string, host: string, extra = "") {
   await Bun.write(
+    join(root, "filters", host, "package.json"),
+    JSON.stringify({ name: `@ublock-ux-filters/${host}`, private: true }),
+  );
+  await Bun.write(
     join(root, "filters", host, "filter.toml"),
     `
 host = "${host}"
@@ -716,6 +720,120 @@ test("Passes allowed_domains from filter.toml to adapter.lint and rejects out-of
     await expect(lintWorkspace(root, aglintAdapter)).rejects.toMatchObject({
       code: "LINT_FAILED",
       message: expect.stringContaining(":2 [domain-scope]"),
+    });
+  });
+});
+
+test("lintWorkspace rejects invalid sets, unknown set members, alias conflicts, missing includes, cycles, orphans, and missing package.json", async () => {
+  // Invalid set schema
+  await fixture(async (root) => {
+    await writeHost(root, "a.example");
+    await writeSet(root, "bad-set", "explicit");
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "INVALID_SET",
+    });
+  });
+
+  // Set referencing unknown filter
+  await fixture(async (root) => {
+    await writeHost(root, "a.example");
+    await writeSet(
+      root,
+      "bad-ref",
+      "explicit",
+      'include = ["missing.example"]',
+    );
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "INVALID_SET",
+    });
+  });
+
+  // Alias conflict
+  await fixture(async (root) => {
+    await writeHost(root, "a.example", '[aliases]\nold = "missing"');
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "ALIAS_CONFLICT",
+    });
+  });
+
+  // Missing include
+  await fixture(async (root) => {
+    await Bun.write(
+      join(root, "filters/a.example/package.json"),
+      JSON.stringify({ name: "@ublock-ux-filters/a.example", private: true }),
+    );
+    await Bun.write(
+      join(root, "filters/a.example/filter.toml"),
+      `
+host = "a.example"
+display_name = "A"
+allowed_domains = ["a.example"]
+default_variant = "dark"
+[variants.dark]
+file = "dark.ubo"
+description = "Dark"
+tags = ["dark-mode"]
+includes = ["missing.example::base"]
+`,
+    );
+    await Bun.write(
+      join(root, "filters/a.example/dark.ubo"),
+      "a.example##.x\n",
+    );
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "MISSING_INCLUDE",
+    });
+  });
+
+  // Include cycle
+  await fixture(async (root) => {
+    await Bun.write(
+      join(root, "filters/a.example/package.json"),
+      JSON.stringify({ name: "@ublock-ux-filters/a.example", private: true }),
+    );
+    await Bun.write(
+      join(root, "filters/a.example/filter.toml"),
+      `
+host = "a.example"
+display_name = "A"
+allowed_domains = ["a.example"]
+[variants.one]
+file = "one.ubo"
+description = "One"
+tags = ["dark-mode"]
+includes = ["a.example::two"]
+[variants.two]
+file = "two.ubo"
+description = "Two"
+tags = ["dark-mode"]
+includes = ["a.example::one"]
+`,
+    );
+    await Bun.write(join(root, "filters/a.example/one.ubo"), "a.example##.a\n");
+    await Bun.write(join(root, "filters/a.example/two.ubo"), "a.example##.b\n");
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "INCLUDE_CYCLE",
+    });
+  });
+
+  // Orphaned .ubo file
+  await fixture(async (root) => {
+    await writeHost(root, "a.example");
+    await Bun.write(
+      join(root, "filters/a.example/unused.ubo"),
+      "a.example##.unused\n",
+    );
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "ORPHAN_FRAGMENT",
+    });
+  });
+
+  // Missing package.json
+  await fixture(async (root) => {
+    await writeHost(root, "a.example");
+    await rm(join(root, "filters/a.example/package.json"));
+    await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
+      code: "MISSING_PACKAGE_JSON",
     });
   });
 });

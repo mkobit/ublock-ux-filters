@@ -73,6 +73,22 @@ mise exec -- bun run build:web --base-url https://example.com
 
 Run `mise exec -- bun run dev:web` to build (with `http://localhost:8787`) and preview the catalog locally (including `/custom.txt?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
 
+Wrangler does not build the catalog.
+Run `bun run build` and `bun run build:web` before you run `wrangler dev` or `wrangler deploy`.
+
+### Deploy the web catalog
+
+The [deploy workflow](.github/workflows/deploy-web.yml) deploys from `main` with the GitHub environment `production`.
+Set these values before the first deployment:
+
+- Environment secret `CLOUDFLARE_API_TOKEN`: limit the token to one account, give it only the permission to edit Workers scripts, and set an expiry date.
+- Environment secret `CLOUDFLARE_ACCOUNT_ID`.
+- Variable `WEB_BASE_URL`: the public URL of the catalog.
+
+Do not store the Cloudflare values as repository secrets.
+A workflow on any branch can read repository secrets.
+Do not add `build.command` to `wrangler.jsonc`, because it runs repository code in the step that has the token.
+
 ## Add and validate a filter variant
 
 Each site lives in its own directory under [`filters/`](filters/), named by its primary host (for example, [`filters/news.ycombinator.com/`](filters/news.ycombinator.com/)).

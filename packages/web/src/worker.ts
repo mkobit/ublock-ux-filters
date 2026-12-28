@@ -24,6 +24,8 @@ function textResponse(
     "Content-Type": TEXT_PLAIN_CONTENT_TYPE,
     "Access-Control-Allow-Origin": "*",
     "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Strict-Transport-Security": "max-age=31536000",
     ...(status >= 400 ? { "Cache-Control": "no-store" } : {}),
     ...extraHeaders,
   });

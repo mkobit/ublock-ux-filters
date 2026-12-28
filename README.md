@@ -244,6 +244,9 @@ The command prints the new output path, keeps earlier output directories, and re
 Dependabot checks `bun` and `github-actions` dependencies weekly with a 21-day cooldown (configured in [`.github/dependabot.yml`](.github/dependabot.yml)).
 Merge dependency update pull requests manually; do not enable auto-merge for automated updates.
 
+The `zod` entry in `overrides` in [`package.json`](package.json) replaces the version that `@adguard/agtree` requires, because that version has a known advisory ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+Remove the entry when `@adguard/aglint` accepts a corrected version.
+
 GitHub Actions references are pinned in [`.github/workflows/actions.lock`](.github/workflows/actions.lock) and checked by the `Verify actions lockfile` CI job ([`.github/workflows/actions-lock.yml`](.github/workflows/actions-lock.yml)).
 When you add or update an action in a workflow (or review a Dependabot Actions PR):
 

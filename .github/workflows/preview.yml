@@ -8,41 +8,23 @@ on:
   # The select job accepts only approved pull requests. The artifact is never run.
   # arbitre ignore=dangerous-triggers
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["CI", "Preview signal"]
     types: [completed]
-  # No pull request code is checked out.
-  # arbitre ignore=dangerous-triggers
-  pull_request_target:
-    types: [labeled, synchronize, closed]
   schedule:
     - cron: "17 6 * * *"
 permissions: {}
 
 jobs:
-  unapprove:
-    # New commits need a new approval.
-    if: github.event_name == 'pull_request_target' && github.event.action == 'synchronize'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Remove the approval label
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/preview-approved" || true
-
   select:
     if: >-
-      (github.event_name == 'workflow_run' &&
+      github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success') ||
-      (github.event.action == 'labeled' && github.event.label.name == 'preview-approved')
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
+      issues: read
       pull-requests: read
     outputs:
       pr: ${{ steps.pick.outputs.pr }}
@@ -53,26 +35,30 @@ jobs:
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
-          RUN: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          # Approved: the owner's branch in this repository, or the preview-approved label.
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" |
+          found=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" |
             jq -r --arg sha "$SHA" --arg owner "$OWNER" --arg repo "$GITHUB_REPOSITORY" '
-              [.[] | select(.head.sha == $sha)
-               | select((.user.login == $owner and .head.repo.full_name == $repo)
-                        or any(.labels[]; .name == "preview-approved"))]
-              | first | .number // empty')
-          run="$RUN"
-          if [ -z "$run" ]; then
-            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=pull_request&status=success&per_page=1" \
-              --jq '.workflow_runs[0].id // empty')
-          fi
+              [.[] | select(.head.sha == $sha)] | first // empty |
+              "\(.number) \(.user.login == $owner and .head.repo.full_name == $repo) \(any(.labels[]; .name == "preview-approved"))"')
+          read -r pr owned labeled <<< "$found" || true
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=pull_request&per_page=100"
+          run=$(gh api "$runs" --jq '[.workflow_runs[] | select(.conclusion == "success")] | first | .id // empty')
           if [ -z "$pr" ] || [ -z "$run" ]; then
-            echo "No approved pull request with a successful build for $SHA."
+            echo "No open pull request with a successful build for $SHA."
             exit 0
+          fi
+          if [ "$owned" != true ]; then
+            # The label approves only what existed when you added it.
+            pushed=$(gh api "$runs" --jq '[.workflow_runs[].created_at] | min')
+            approved=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "preview-approved") | .created_at' | tail -n 1)
+            if [ "$labeled" != true ] || [[ ! "$approved" > "$pushed" ]]; then
+              echo "Pull request $pr needs the preview-approved label, added after its last push."
+              exit 0
+            fi
           fi
           { echo "pr=$pr"; echo "sha=$SHA"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
 
@@ -140,16 +126,14 @@ jobs:
             --body "Preview of $SHA: $URL"
 
   cleanup:
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request_target' && github.event.action == 'closed')
+    if: github.event_name == 'schedule' || github.event.workflow_run.name == 'Preview signal'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: preview
     permissions:
       pull-requests: read
     concurrency:
-      group: preview-worker-${{ github.event.pull_request.number || 'sweep' }}
+      group: preview-cleanup
       cancel-in-progress: false
     steps:
       - name: Delete preview Workers of closed pull requests
@@ -158,7 +142,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREFIX: ${{ github.event.repository.name }}-pr-
-          CLOSED_PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -171,11 +154,7 @@ jobs:
           for worker in $workers; do
             pr="${worker#"$PREFIX"}"
             [ "$worker" != "$pr" ] && [[ "$pr" =~ ^[0-9]+$ ]] || continue
-            if [ -n "$CLOSED_PR" ]; then
-              [ "$pr" = "$CLOSED_PR" ] || continue
-            elif [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .state)" = open ]; then
-              continue
-            fi
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .state)" != open ] || continue
             curl -fsS -X DELETE -H "$auth" "$api/$worker?force=true" >/dev/null
             echo "Deleted $worker"
           done

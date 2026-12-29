@@ -43,7 +43,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bun run build:web
         env:
-          WEB_BASE_URL: https://ublock-ux-filters-pr-${{ github.event.pull_request.number }}.mkobit-cloudflare.workers.dev
+          WEB_BASE_URL: https://pr-${{ github.event.pull_request.number }}-ublock-ux-filters.mkobit-cloudflare.workers.dev
       - name: Upload the built site for the preview
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7.0.2

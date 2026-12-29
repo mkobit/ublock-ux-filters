@@ -10,14 +10,11 @@ on:
   workflow_run:
     workflows: ["CI", "Preview signal"]
     types: [completed]
-  schedule:
-    - cron: "17 6 * * *"
 permissions: {}
 
 jobs:
   select:
     if: >-
-      github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
@@ -67,18 +64,17 @@ jobs:
     if: needs.select.outputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Only main can use the preview environment and its secrets.
-    environment: preview
+    # Only main can use this environment. The job runs `wrangler preview`, which does not change the live site.
+    environment: production
     permissions:
       actions: read
       contents: read
       pull-requests: write
     concurrency:
-      group: preview-worker-${{ needs.select.outputs.pr }}
+      group: preview-pr-${{ needs.select.outputs.pr }}
       cancel-in-progress: false
     env:
       PR: ${{ needs.select.outputs.pr }}
-      WORKER: ${{ github.event.repository.name }}-pr-${{ needs.select.outputs.pr }}
     steps:
       # No ref: this is main.
       - uses: actions/checkout@v7.0.1
@@ -99,7 +95,7 @@ jobs:
       - name: Reject symbolic links
         if: steps.download.outcome == 'success'
         run: test -z "$(find dist-web -type l)"
-      - name: Deploy the preview Worker
+      - name: Deploy the preview
         id: deploy
         if: steps.download.outcome == 'success'
         env:
@@ -107,13 +103,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice::The preview environment has no Cloudflare secrets. Skipping."
-            exit 0
+          log="$RUNNER_TEMP/preview.log"
+          bunx --no-install wrangler preview --name "pr-$PR" --json | tee "$log"
+          url=$(grep -oE "https://pr-$PR-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev" "$log" | head -n 1 || true)
+          if [ -z "$url" ]; then
+            echo "::error::Cloudflare returned no preview address. Check preview_urls in the Wrangler config on main."
+            exit 1
           fi
-          log="$RUNNER_TEMP/deploy.log"
-          bunx --no-install wrangler deploy --name "$WORKER" | tee "$log"
-          url=$(grep -oE "https://$WORKER\.[a-z0-9-]+\.workers\.dev" "$log" | head -n 1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: Comment the preview address
         if: steps.deploy.outputs.url != ''
@@ -126,35 +122,36 @@ jobs:
             --body "Preview of $SHA: $URL"
 
   cleanup:
-    if: github.event_name == 'schedule' || github.event.workflow_run.name == 'Preview signal'
+    if: github.event.workflow_run.name == 'Preview signal'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: preview
+    environment: production
     permissions:
+      contents: read
       pull-requests: read
     concurrency:
       group: preview-cleanup
       cancel-in-progress: false
     steps:
-      - name: Delete preview Workers of closed pull requests
+      # No ref: this is main.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+      - run: bun install --frozen-lockfile
+      - name: Delete the previews of recently closed pull requests
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          PREFIX: ${{ github.event.repository.name }}-pr-
         run: |
           set -euo pipefail
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice::The preview environment has no Cloudflare secrets. Skipping."
-            exit 0
-          fi
-          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
-          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
-          workers=$(curl -fsS -H "$auth" "$api" | jq -r '.result[].id')
-          for worker in $workers; do
-            pr="${worker#"$PREFIX"}"
-            [ "$worker" != "$pr" ] && [[ "$pr" =~ ^[0-9]+$ ]] || continue
-            [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .state)" != open ] || continue
-            curl -fsS -X DELETE -H "$auth" "$api/$worker?force=true" >/dev/null
-            echo "Deleted $worker"
+          closed=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=closed&sort=updated&direction=desc&per_page=10" --jq '.[].number')
+          for pr in $closed; do
+            if output=$(bunx --no-install wrangler preview delete --name "pr-$pr" --skip-confirmation 2>&1); then
+              echo "Deleted the preview of pull request $pr."
+            elif [[ "$output" != *"Preview not found"* ]]; then
+              echo "$output"
+              exit 1
+            fi
           done

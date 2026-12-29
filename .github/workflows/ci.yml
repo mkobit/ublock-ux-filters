@@ -39,6 +39,18 @@ jobs:
           WEB_BASE_URL: https://example.invalid
       - run: bun test
       - run: bun run typecheck
+      - name: Build the preview site
+        if: github.event_name == 'pull_request'
+        run: bun run build:web
+        env:
+          WEB_BASE_URL: https://ublock-ux-filters-pr-${{ github.event.pull_request.number }}.mkobit-cloudflare.workers.dev
+      - name: Upload the built site for the preview
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: preview-site
+          path: dist-web
+          retention-days: 7
 
   visual-capture:
     needs: checks

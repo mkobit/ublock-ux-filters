@@ -267,3 +267,12 @@ Wait for the required CI checks to pass, then squash merge.
 Run `mise exec -- bd prime` for the Beads workflow and `mise exec -- bd ready` for the current queue.
 Issue `ubouf-org` tracks the screenshot regression tests.
 See [the preview toolchain refresh guide](docs/preview-toolchain-refresh.md) for updating or rolling back the pinned Firefox, `geckodriver`, and uBlock Origin versions.
+
+## Pull request previews
+
+A pull request build has no secrets and uploads the built site.
+[`preview.yml`](.github/workflows/preview.yml) runs from `main` and deploys that site as the Worker `ublock-ux-filters-pr-N`.
+It does not check out or run pull request code.
+It deploys your own pull requests, and other pull requests that have the `preview-approved` label.
+A new commit removes the label.
+The token comes from the `preview` environment and needs Workers Admin.

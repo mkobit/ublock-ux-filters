@@ -17,6 +17,8 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The Cloudflare secrets are environment secrets. The environment permits the main branch only.
+    environment: production
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -30,20 +32,27 @@ jobs:
           WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Missing CLOUDFLARE_API_TOKEN secret."
+            echo "::error::Missing CLOUDFLARE_API_TOKEN secret in the production environment."
             exit 1
           fi
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::Missing CLOUDFLARE_ACCOUNT_ID secret."
+            echo "::error::Missing CLOUDFLARE_ACCOUNT_ID secret in the production environment."
             exit 1
           fi
           if [ -z "$WEB_BASE_URL" ]; then
             echo "::error::Missing WEB_BASE_URL repository variable."
             exit 1
           fi
+      # Keep all repository build code in steps that do not have the Cloudflare token.
+      - name: Build the web catalog
+        env:
+          WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
+        run: |
+          bun run build
+          bun run build:web
+      # Do not add build.command to wrangler.jsonc. Wrangler runs it with the token in its environment.
       - name: Deploy to Cloudflare Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WEB_BASE_URL: ${{ vars.WEB_BASE_URL }}
-        run: bunx wrangler deploy
+        run: bunx --no-install wrangler deploy

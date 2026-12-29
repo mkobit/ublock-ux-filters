@@ -277,3 +277,11 @@ It deploys your own pull requests, and other pull requests that have the `previe
 Add the label after the last push. A later push needs the label again (remove it, then add it).
 It uses the token of the `production` environment, which only `main` can use.
 The preview uses the `/custom.txt` script from `main`.
+
+## License
+
+The code and filters use the [MIT License](LICENSE).
+Copies must keep the copyright notice.
+
+The Hacker News dark mode filter started from [a comment by BackBlast](https://news.ycombinator.com/item?id=36344815).
+The comment states no license.

@@ -1,0 +1,181 @@
+name: Preview
+
+# This workflow holds the Cloudflare token. GitHub always runs it from main.
+# It never checks out, installs, or runs pull request code. The artifact is data only.
+# Each job sets its own concurrency group.
+# arbitre ignore=concurrency-limits
+on:
+  # The select job accepts only approved pull requests. The artifact is never run.
+  # arbitre ignore=dangerous-triggers
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  # No pull request code is checked out.
+  # arbitre ignore=dangerous-triggers
+  pull_request_target:
+    types: [labeled, synchronize, closed]
+  schedule:
+    - cron: "17 6 * * *"
+permissions: {}
+
+jobs:
+  unapprove:
+    # New commits need a new approval.
+    if: github.event_name == 'pull_request_target' && github.event.action == 'synchronize'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove the approval label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/preview-approved" || true
+
+  select:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success') ||
+      (github.event.action == 'labeled' && github.event.label.name == 'preview-approved')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.pick.outputs.pr }}
+      sha: ${{ steps.pick.outputs.sha }}
+      run: ${{ steps.pick.outputs.run }}
+    steps:
+      - name: Find an approved pull request
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+          RUN: ${{ github.event.workflow_run.id }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          # Approved: the owner's branch in this repository, or the preview-approved label.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" |
+            jq -r --arg sha "$SHA" --arg owner "$OWNER" --arg repo "$GITHUB_REPOSITORY" '
+              [.[] | select(.head.sha == $sha)
+               | select((.user.login == $owner and .head.repo.full_name == $repo)
+                        or any(.labels[]; .name == "preview-approved"))]
+              | first | .number // empty')
+          run="$RUN"
+          if [ -z "$run" ]; then
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=pull_request&status=success&per_page=1" \
+              --jq '.workflow_runs[0].id // empty')
+          fi
+          if [ -z "$pr" ] || [ -z "$run" ]; then
+            echo "No approved pull request with a successful build for $SHA."
+            exit 0
+          fi
+          { echo "pr=$pr"; echo "sha=$SHA"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: select
+    if: needs.select.outputs.pr != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only main can use the preview environment and its secrets.
+    environment: preview
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: preview-worker-${{ needs.select.outputs.pr }}
+      cancel-in-progress: false
+    env:
+      PR: ${{ needs.select.outputs.pr }}
+      WORKER: ${{ github.event.repository.name }}-pr-${{ needs.select.outputs.pr }}
+    steps:
+      # No ref: this is main.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+      - run: bun install --frozen-lockfile
+      - name: Download the built site
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: preview-site
+          # The directory that the Wrangler config on main serves.
+          path: dist-web
+          run-id: ${{ needs.select.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Reject symbolic links
+        if: steps.download.outcome == 'success'
+        run: test -z "$(find dist-web -type l)"
+      - name: Deploy the preview Worker
+        id: deploy
+        if: steps.download.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::The preview environment has no Cloudflare secrets. Skipping."
+            exit 0
+          fi
+          log="$RUNNER_TEMP/deploy.log"
+          bunx --no-install wrangler deploy --name "$WORKER" | tee "$log"
+          url=$(grep -oE "https://$WORKER\.[a-z0-9-]+\.workers\.dev" "$log" | head -n 1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Comment the preview address
+        if: steps.deploy.outputs.url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+          SHA: ${{ needs.select.outputs.sha }}
+        run: |
+          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --edit-last --create-if-none \
+            --body "Preview of $SHA: $URL"
+
+  cleanup:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request_target' && github.event.action == 'closed')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: preview
+    permissions:
+      pull-requests: read
+    concurrency:
+      group: preview-worker-${{ github.event.pull_request.number || 'sweep' }}
+      cancel-in-progress: false
+    steps:
+      - name: Delete preview Workers of closed pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREFIX: ${{ github.event.repository.name }}-pr-
+          CLOSED_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::The preview environment has no Cloudflare secrets. Skipping."
+            exit 0
+          fi
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          workers=$(curl -fsS -H "$auth" "$api" | jq -r '.result[].id')
+          for worker in $workers; do
+            pr="${worker#"$PREFIX"}"
+            [ "$worker" != "$pr" ] && [[ "$pr" =~ ^[0-9]+$ ]] || continue
+            if [ -n "$CLOSED_PR" ]; then
+              [ "$pr" = "$CLOSED_PR" ] || continue
+            elif [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .state)" = open ]; then
+              continue
+            fi
+            curl -fsS -X DELETE -H "$auth" "$api/$worker?force=true" >/dev/null
+            echo "Deleted $worker"
+          done

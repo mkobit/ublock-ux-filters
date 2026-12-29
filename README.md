@@ -271,8 +271,9 @@ See [the preview toolchain refresh guide](docs/preview-toolchain-refresh.md) for
 ## Pull request previews
 
 A pull request build has no secrets and uploads the built site.
-[`preview.yml`](.github/workflows/preview.yml) runs from `main` and deploys that site as the Worker `ublock-ux-filters-pr-N`.
+[`preview.yml`](.github/workflows/preview.yml) runs from `main` and deploys that site as the [Cloudflare Preview](https://developers.cloudflare.com/workers/previews/) `pr-N`.
 It does not check out or run pull request code.
 It deploys your own pull requests, and other pull requests that have the `preview-approved` label.
 Add the label after the last push. A later push needs the label again (remove it, then add it).
-The token comes from the `preview` environment and needs Workers Admin.
+It uses the token of the `production` environment, which only `main` can use.
+The preview uses the `/custom.txt` script from `main`.

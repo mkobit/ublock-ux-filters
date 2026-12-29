@@ -1,0 +1,20 @@
+name: Preview signal
+
+# This workflow has no secrets and does nothing. When it completes,
+# preview.yml starts from main: it deploys an approved pull request or deletes closed previews.
+on:
+  pull_request:
+    types: [labeled, closed]
+
+permissions: {}
+
+concurrency:
+  group: preview-signal-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: "true"

@@ -111,6 +111,13 @@ Write rules targeting only the domains you intend to support (for example, `news
 
 The linter validates every `.ubo` file with `@adguard/aglint` targeting `ubo_any` (`no-invalid-modifiers` and `no-unsupported-css-pseudo-class` are errors, and inline linter config comments are disallowed).
 
+The `domain-scope` rule limits each rule to `allowed_domains`.
+A cosmetic rule must name at least one positive domain.
+A network rule, exception rules included, must meet one of these conditions:
+
+- It has a `domain=` or `from=` option with at least one positive domain, and all positive domains are in `allowed_domains`.
+- It has no such option, and its pattern starts with `||<host>^` or `||<host>/`, where the host is in `allowed_domains`.
+
 ### 3. Configure `filter.toml`
 
 Record upstream source credit at the top of `filter.toml` using `# Source URL:` and `# Source revision:` comments, then declare the host and variant metadata.

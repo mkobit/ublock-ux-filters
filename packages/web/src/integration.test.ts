@@ -156,6 +156,12 @@ describe("@ubdf/web end-to-end integration", () => {
     expect(headersContent).toContain("X-Frame-Options: DENY");
     expect(headersContent).toContain("Referrer-Policy: no-referrer");
     expect(headersContent).toContain(
+      "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';",
+    );
+    expect(headersContent).toContain(
+      "Strict-Transport-Security: max-age=31536000",
+    );
+    expect(headersContent).toContain(
       "/*.txt\n  Access-Control-Allow-Origin: *",
     );
     expect(headersContent).toContain(
@@ -178,6 +184,12 @@ describe("@ubdf/web end-to-end integration", () => {
     expect(singleResponse.headers.get("access-control-allow-origin")).toBe("*");
     expect(singleResponse.headers.get("x-content-type-options")).toBe(
       "nosniff",
+    );
+    expect(singleResponse.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
+    expect(singleResponse.headers.get("strict-transport-security")).toBe(
+      "max-age=31536000",
     );
     expect(singleResponse.headers.get("cache-control")).toBe(
       "public, max-age=300",

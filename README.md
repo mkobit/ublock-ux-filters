@@ -217,6 +217,10 @@ The redirect check ignores the scheme, `www.`, query, fragment, trailing slash, 
   mise exec -- bun run capture --host news.ycombinator.com
   ```
 
+- **Pull requests:** CI captures the affected filters, and the [preview workflow](.github/workflows/preview.yml) shows the images in a comment on the pull request.
+  Pull requests from other people need the `preview-approved` label, added after the last push.
+  Sites with `ci = false` are listed as not captured.
+
 - **On-demand README demos:** capture a still PNG or animated WebP under `filters/<host>/assets/<variant>-<label>.<ext>` (requires local `ffmpeg` for `--format webp`):
 
   ```sh

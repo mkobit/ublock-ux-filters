@@ -81,6 +81,13 @@ describe("session", () => {
     try {
       const userJs = readFileSync(join(filtered.profileDir, "user.js"), "utf8");
       expect(userJs).toContain('user_pref("ui.systemUsesDarkTheme", 0);');
+      for (const pref of [
+        'user_pref("browser.aboutwelcome.enabled", false);',
+        'user_pref("media.webspeech.synth.dont_notify_on_error", true);',
+        'user_pref("termsofuse.bypassNotification", true);',
+      ]) {
+        expect(userJs).toContain(pref);
+      }
       expect(userJs).toContain('user_pref("intl.accept_languages", "en-US");');
       expect(userJs).toContain(
         'user_pref("layout.css.devPixelsPerPx", "1.0");',

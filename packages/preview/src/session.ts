@@ -105,6 +105,14 @@ export function buildUserJsContent(): string {
     'user_pref("ui.systemUsesDarkTheme", 0);',
     'user_pref("intl.accept_languages", "en-US");',
     'user_pref("layout.css.devPixelsPerPx", "1.0");',
+    // Keep first-run pages and notices out of the temporary profile.
+    'user_pref("browser.aboutwelcome.enabled", false);',
+    'user_pref("browser.shell.checkDefaultBrowser", false);',
+    'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
+    'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);',
+    'user_pref("media.webspeech.synth.dont_notify_on_error", true);',
+    'user_pref("startup.homepage_welcome_url", "");',
+    'user_pref("termsofuse.bypassNotification", true);',
     "",
   ].join("\n");
 }

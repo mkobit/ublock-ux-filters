@@ -3,6 +3,7 @@ import type { CanaryDriver } from "./canary.ts";
 import {
   CANARY_EXPECTED_COLOR,
   startCanaryServer,
+  startPreviewGate,
   verifyCanary,
 } from "./canary.ts";
 import { CaptureFailureError } from "./webdriver.ts";
@@ -84,6 +85,28 @@ describe("verifyCanary", () => {
       expect((error as CaptureFailureError).message).toContain(
         "observed: rgb(0, 0, 0)",
       );
+    }
+  });
+});
+
+describe("startPreviewGate", () => {
+  test("serves one local page per target that opens the target after the canary applies", async () => {
+    const gate = startPreviewGate([
+      "https://example.com/one",
+      "https://example.com/two?a=</script>",
+    ]);
+    try {
+      const pages = await Promise.all(
+        gate.urls.map(async (url) => await (await fetch(url)).text()),
+      );
+      expect(pages).toHaveLength(2);
+      expect(pages[0]).toContain('location.replace("https://example.com/one")');
+      expect(pages[0]).toContain(CANARY_EXPECTED_COLOR);
+      expect(pages[1]).toContain("https://example.com/two?a=\\u003c/script>");
+      const unknown = await fetch(new URL("/open/2", gate.urls[0]));
+      expect(unknown.status).toBe(404);
+    } finally {
+      gate.stop();
     }
   });
 });

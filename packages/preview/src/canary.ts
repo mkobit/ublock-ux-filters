@@ -6,6 +6,7 @@ export const CANARY_RULE =
 export const CANARY_EXPECTED_COLOR = "rgb(255, 0, 128)";
 export const CANARY_POLL_INTERVAL_MS = 500;
 export const CANARY_TIMEOUT_MS = 10_000;
+export const PREVIEW_GATE_TIMEOUT_MS = 30_000;
 
 export interface CanaryDriver {
   navigate: (url: string) => Promise<void>;
@@ -101,4 +102,76 @@ export async function verifyCanary(
   } finally {
     server.stop();
   }
+}
+
+export interface PreviewGate {
+  urls: string[];
+  stop: () => void;
+}
+
+// Opens a target only after the canary rule applies. Firefox installs uBlock
+// Origin during startup, so a target opened directly loads without the filter.
+function previewGateHtml(targetUrl: string, timeoutMs: number): string {
+  const literal = (value: string): string =>
+    JSON.stringify(value).replaceAll("<", "\\u003c");
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Loading the filter</title>
+</head>
+<body>
+<p id="status">Waiting for uBlock Origin to load the filter.</p>
+<div class="ubouf-canary" style="width:16px;height:16px;background-color:rgb(0,0,0)"></div>
+<script>
+const startedAt = Number(sessionStorage.getItem("startedAt") ?? Date.now());
+sessionStorage.setItem("startedAt", String(startedAt));
+const check = () => {
+  const canary = document.querySelector(".ubouf-canary");
+  if (getComputedStyle(canary).backgroundColor === ${literal(CANARY_EXPECTED_COLOR)}) {
+    location.replace(${literal(targetUrl)});
+  } else if (Date.now() - startedAt < ${timeoutMs}) {
+    location.reload();
+  } else {
+    document.title = "Filter not loaded";
+    document.querySelector("#status").textContent =
+      "uBlock Origin did not load the filter. Close this window and start the preview again.";
+  }
+};
+setTimeout(check, ${CANARY_POLL_INTERVAL_MS});
+</script>
+</body>
+</html>`;
+}
+
+export function startPreviewGate(
+  targetUrls: string[],
+  timeoutMs = PREVIEW_GATE_TIMEOUT_MS,
+): PreviewGate {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req) {
+      const match = /^\/open\/(\d+)$/.exec(new URL(req.url).pathname);
+      const targetUrl = match ? targetUrls[Number(match[1])] : undefined;
+      if (targetUrl === undefined) {
+        return new Response("Not found", { status: 404 });
+      }
+      return new Response(previewGateHtml(targetUrl, timeoutMs), {
+        headers: {
+          "cache-control": "no-store",
+          "content-type": "text/html; charset=utf-8",
+        },
+      });
+    },
+  });
+  return {
+    urls: targetUrls.map(
+      (_url, index) => `http://127.0.0.1:${server.port}/open/${index}`,
+    ),
+    stop: () => {
+      server.stop(true);
+    },
+  };
 }

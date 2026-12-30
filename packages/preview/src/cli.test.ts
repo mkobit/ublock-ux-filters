@@ -341,7 +341,7 @@ label = "two"
       firefoxDir: "/cache/firefox",
       uboXpiPath: "/cache/ubo.xpi",
       mode: "filtered",
-      userFilters: "example.com##body:style(color: #fff)\n",
+      userFilters: `${CANARY_RULE}\nexample.com##body:style(color: #fff)\n`,
       keepProfile: true,
     });
     expect(capturedSpawn).toEqual({
@@ -350,8 +350,8 @@ label = "two"
         "--no-remote",
         "-profile",
         "/tmp/ubouf-session-test/profile",
-        "https://example.com/one",
-        "https://example.com/two",
+        expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/open\/0$/),
+        expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/open\/1$/),
       ],
       env: { DISPLAY: ":0", TZ: "UTC", LANG: "en-US.UTF-8" },
     });
@@ -801,9 +801,10 @@ include = ["app.example::dark"]
     );
     const setBody = setContent.slice(setContent.indexOf("\n\n") + 2);
     expect(capturedUserFilters).toBe(
-      "shared.example##.shared-banner\napp.example##body:style(color: #fff)\n",
+      `${CANARY_RULE}\n` +
+        "shared.example##.shared-banner\napp.example##body:style(color: #fff)\n",
     );
-    expect(capturedUserFilters).toBe(setBody);
+    expect(capturedUserFilters).toBe(`${CANARY_RULE}\n${setBody}`);
   });
 
   test("runCapture loads included rules in subscription composition order for base and pr passes", async () => {

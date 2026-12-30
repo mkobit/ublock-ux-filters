@@ -186,6 +186,9 @@ The redirect check ignores the scheme, `www.`, query, fragment, trailing slash, 
   mise exec -- bun run preview --host news.ycombinator.com
   ```
 
+  Each tab waits on a local page until uBlock Origin applies the filter, and then opens the target.
+  eBay blocks a direct first visit to a search page, so its target is the home page. Search from there.
+
 - **Headless 3-way capture:** capture `raw`, `base`, and `pr` screenshots and write `report.json` and `index.html` under `.artifacts/visual/`:
 
   ```sh

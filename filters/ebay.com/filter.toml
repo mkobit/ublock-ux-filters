@@ -14,6 +14,6 @@ tags = ["dark-mode"]
 ci = false
 
 [[preview.targets]]
-url = "https://www.ebay.com/sch/i.html?_nkw=keyboard"
-label = "ebay-search"
+url = "https://www.ebay.com/"
+label = "ebay-home"
 ci = false

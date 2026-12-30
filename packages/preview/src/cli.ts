@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANARY_RULE } from "./canary.ts";
+import { CANARY_RULE, startPreviewGate } from "./canary.ts";
 import type {
   CaptureRunnerDependencies,
   CaptureTargetSpec,
@@ -379,15 +379,16 @@ export async function runPreview(
     firefoxDir: toolchain.firefoxDir,
     uboXpiPath: toolchain.uboXpiPath,
     mode: "filtered",
-    userFilters,
+    userFilters: `${CANARY_RULE}\n${userFilters}`,
     keepProfile: parsedArgs.keepProfile,
   });
 
+  const gate = startPreviewGate(config.targets.map((target) => target.url));
+
   try {
-    const targetUrls = config.targets.map((target) => target.url);
     const proc = launchFirefox(
       session.firefoxBin,
-      ["--no-remote", "-profile", session.profileDir, ...targetUrls],
+      ["--no-remote", "-profile", session.profileDir, ...gate.urls],
       session.env,
     );
     session.trackChild(proc);
@@ -397,6 +398,7 @@ export async function runPreview(
       throw new Error(`Firefox exited with code ${exitCode}`);
     }
   } finally {
+    gate.stop();
     session.cleanup();
   }
 }

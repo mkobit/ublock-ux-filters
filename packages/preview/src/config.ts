@@ -36,11 +36,7 @@ export function resolveVariantName(
   );
 }
 
-export function loadPreviewConfig(
-  rootDir: string,
-  host: string,
-  requestedVariant?: string,
-): PreviewConfig {
+function readHostMeta(rootDir: string, host: string): HostMeta {
   const filterTomlPath = join(rootDir, "filters", host, "filter.toml");
   if (!existsSync(filterTomlPath)) {
     throw new Error(
@@ -49,12 +45,27 @@ export function loadPreviewConfig(
   }
 
   const parsedToml = Bun.TOML.parse(readFileSync(filterTomlPath, "utf8"));
-  const hostMeta = parseHostMeta(parsedToml, host);
+  return parseHostMeta(parsedToml, host);
+}
+
+export function firstPreviewUrl(
+  rootDir: string,
+  host: string,
+): string | undefined {
+  return readHostMeta(rootDir, host).preview?.targets[0]?.url;
+}
+
+export function loadPreviewConfig(
+  rootDir: string,
+  host: string,
+  requestedVariant?: string,
+): PreviewConfig {
+  const hostMeta = readHostMeta(rootDir, host);
   const variant = resolveVariantName(hostMeta, requestedVariant);
 
   if (!hostMeta.preview || hostMeta.preview.targets.length === 0) {
     throw new Error(
-      `Host '${host}' does not declare [preview] targets in ${filterTomlPath}`,
+      `Host '${host}' does not declare [preview] targets in ${join(rootDir, "filters", host, "filter.toml")}`,
     );
   }
 

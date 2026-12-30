@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
 import { compileWorkspace } from "@ubdf/builder/compiler";
 import type { HostMeta } from "@ubdf/schema";
+import { createLocalWebHandler } from "../../web/src/index.ts";
 import { CANARY_RULE } from "./canary.ts";
 import type { CaptureDependencies, PreviewDependencies } from "./cli.ts";
 import {
@@ -70,6 +71,24 @@ describe("parsePreviewArgs", () => {
       variant: "dark-mode-github-dark",
       keepProfile: true,
     });
+  });
+
+  test("parses --list and rejects it together with --host or --variant", () => {
+    const list = "dark-mode?exclude=ebay.com";
+    expect(parsePreviewArgs(["preview", "--list", list])).toEqual({
+      command: "preview",
+      list,
+      keepProfile: false,
+    });
+    for (const extra of [
+      ["--host", "ebay.com"],
+      ["--variant", "dark"],
+      ["--list", list],
+    ]) {
+      expect(() =>
+        parsePreviewArgs(["preview", "--list", list, ...extra]),
+      ).toThrow(/Usage: preview/);
+    }
   });
 
   test("rejects missing or unknown subcommand", () => {
@@ -738,6 +757,91 @@ include = ["app.example/dark"]
       "utf8",
     );
   }
+
+  async function previewList(list: string) {
+    const rootDir = createTempWorkspace();
+    writeMultiHostWorkspace(
+      rootDir,
+      "shared.example##.shared-banner",
+      "app.example##body:style(color: #fff)",
+    );
+    let userFilters: string | undefined;
+    let tabs = 0;
+    await runPreview(
+      { command: "preview", list, keepProfile: false },
+      {
+        rootDir,
+        buildFilters: async (dir) => {
+          await compileWorkspace(
+            {
+              rootDir: dir,
+              outDir: "dist",
+              gitSha: "test-sha",
+              homepageUrl: "https://example.org",
+            },
+            testAdapter,
+          );
+        },
+        ensureToolchain: async () => ({
+          firefoxDir: "/cache/firefox",
+          geckodriverBin: "/cache/geckodriver",
+          uboXpiPath: "/cache/ubo.xpi",
+        }),
+        prepareSession: (options) => {
+          userFilters = options.userFilters;
+          return {
+            tmpDir: "/tmp/s",
+            firefoxBinDir: "/tmp/s/firefox-bin",
+            firefoxBin: "/tmp/s/firefox-bin/firefox",
+            profileDir: "/tmp/s/profile",
+            env: {},
+            keepProfile: false,
+            trackChild: () => {},
+            cleanup: () => {},
+          };
+        },
+        spawnFirefox: (_bin, args) => {
+          tabs = args.filter((arg) => arg.startsWith("http")).length;
+          return { exited: Promise.resolve(0), kill: () => {} };
+        },
+      },
+    );
+    const served = async (path: string) =>
+      (
+        await createLocalWebHandler(join(rootDir, "dist"))(
+          new Request(`http://localhost/bundles/${path}`),
+        )
+      ).text();
+    return { userFilters, tabs, served };
+  }
+
+  test.each([
+    ["app", "app"],
+    ["none?include=app.example/dark", "none?include=app.example/dark"],
+    [
+      "https://lists.example/bundles/app?include=shared.example/base",
+      "app?include=shared.example/base",
+    ],
+  ])(
+    "runPreview --list %s uses the rules of the endpoint",
+    async (list, path) => {
+      const { userFilters, tabs, served } = await previewList(list);
+      expect(userFilters).toBe(`${CANARY_RULE}\n${await served(path)}`);
+      expect(userFilters).toContain("shared.example##.shared-banner");
+      // shared.example has no preview page.
+      expect(tabs).toBe(1);
+    },
+  );
+
+  test("runPreview --list reports the endpoint error for an unknown bundle", async () => {
+    await expect(previewList("other")).rejects.toThrow(/Unknown bundle/);
+  });
+
+  test("runPreview --list reports a list with no preview page", async () => {
+    await expect(
+      previewList("none?include=shared.example/base"),
+    ).rejects.toThrow(/declares \[preview\] targets/);
+  });
 
   test("runPreview loads included rules from another host in subscription composition order", async () => {
     const rootDir = createTempWorkspace();

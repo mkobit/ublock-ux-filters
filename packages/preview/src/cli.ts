@@ -10,6 +10,7 @@ import { executePassForTargets, targetKey } from "./capture.ts";
 import type { PreviewConfig } from "./config.ts";
 import {
   defaultBuildFilters,
+  firstPreviewUrl,
   loadPreviewConfig,
   resolveVariantName,
 } from "./config.ts";
@@ -27,6 +28,7 @@ import { selectCapturePlan } from "./diff-select.ts";
 import {
   loadComposedVariantRules,
   loadFilterTextForCapture,
+  loadListRules,
 } from "./filters.ts";
 import type { TargetResult, VisualReport } from "./report.ts";
 import {
@@ -44,7 +46,7 @@ export { loadPreviewConfig, resolveVariantName };
 
 const DEFAULT_ROOT_DIR = fileURLToPath(new URL("../../../", import.meta.url));
 const PREVIEW_USAGE =
-  "Usage: preview --host <host> [--variant <variant>] [--keep-profile]";
+  "Usage: preview (--host <host> [--variant <variant>] | --list <address>) [--keep-profile]";
 const CAPTURE_USAGE =
   "Usage: capture [--host <host>] [--variant <variant>] [--base-ref <sha>] [--ci] [--keep-profile]";
 const DEMO_USAGE =
@@ -53,8 +55,10 @@ const CLI_USAGE = `${PREVIEW_USAGE} | ${CAPTURE_USAGE} | ${DEMO_USAGE}`;
 
 export interface PreviewCliArgs {
   command: "preview";
-  host: string;
+  host?: string;
   variant?: string;
+  // A list address, or its last part: `dark-mode?exclude=ebay.com`.
+  list?: string;
   keepProfile: boolean;
 }
 
@@ -102,6 +106,7 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
 
   let host: string | undefined;
   let variant: string | undefined;
+  let list: string | undefined;
   let keepProfile = false;
 
   for (let index = 0; index < rest.length; ) {
@@ -119,7 +124,7 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
       continue;
     }
 
-    if (token === "--host" || token === "--variant") {
+    if (token === "--host" || token === "--variant" || token === "--list") {
       const value = rest[index + 1];
       if (!value || value.startsWith("--")) {
         throw new Error(PREVIEW_USAGE);
@@ -129,11 +134,16 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
           throw new Error(PREVIEW_USAGE);
         }
         host = value;
-      } else {
+      } else if (token === "--variant") {
         if (variant !== undefined) {
           throw new Error(PREVIEW_USAGE);
         }
         variant = value;
+      } else {
+        if (list !== undefined) {
+          throw new Error(PREVIEW_USAGE);
+        }
+        list = value;
       }
       index += 2;
       continue;
@@ -142,14 +152,18 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
     throw new Error(PREVIEW_USAGE);
   }
 
-  if (host === undefined) {
+  if (
+    (host === undefined) === (list === undefined) ||
+    (variant !== undefined && host === undefined)
+  ) {
     throw new Error(PREVIEW_USAGE);
   }
 
   return {
     command: "preview",
-    host,
     keepProfile,
+    ...(host !== undefined ? { host } : {}),
+    ...(list !== undefined ? { list } : {}),
     ...(variant !== undefined ? { variant } : {}),
   };
 }
@@ -350,6 +364,41 @@ function defaultSpawnFirefox(
   });
 }
 
+interface PreviewSelection {
+  rules: string;
+  urls: string[];
+}
+
+async function selectPreview(
+  rootDir: string,
+  args: PreviewCliArgs,
+  buildFilters: (rootDir: string) => Promise<void>,
+): Promise<PreviewSelection> {
+  const distDir = join(rootDir, "dist");
+  if (args.list !== undefined) {
+    await buildFilters(rootDir);
+    const { rules, ids } = await loadListRules(distDir, args.list);
+    // One page for each site keeps the number of tabs small.
+    const hosts = new Set(ids.map((id) => id.split("/", 1)[0] ?? id));
+    const urls = [...hosts].flatMap(
+      (host) => firstPreviewUrl(rootDir, host) ?? [],
+    );
+    if (urls.length === 0) {
+      throw new Error(`No site in '${args.list}' declares [preview] targets`);
+    }
+    return { rules, urls };
+  }
+  if (args.host === undefined) {
+    throw new Error(PREVIEW_USAGE);
+  }
+  const config = loadPreviewConfig(rootDir, args.host, args.variant);
+  await buildFilters(rootDir);
+  return {
+    rules: loadComposedVariantRules(distDir, config.host, config.variant),
+    urls: config.targets.map((target) => target.url),
+  };
+}
+
 export async function runPreview(
   parsedArgs: PreviewCliArgs,
   deps: PreviewDependencies = {},
@@ -360,18 +409,10 @@ export async function runPreview(
   const createSession = deps.prepareSession ?? prepareSession;
   const launchFirefox = deps.spawnFirefox ?? defaultSpawnFirefox;
 
-  const config = loadPreviewConfig(
+  const { rules, urls } = await selectPreview(
     rootDir,
-    parsedArgs.host,
-    parsedArgs.variant,
-  );
-
-  await buildFilters(rootDir);
-
-  const userFilters = loadComposedVariantRules(
-    join(rootDir, "dist"),
-    config.host,
-    config.variant,
+    parsedArgs,
+    buildFilters,
   );
 
   const toolchain = await getToolchain();
@@ -379,11 +420,11 @@ export async function runPreview(
     firefoxDir: toolchain.firefoxDir,
     uboXpiPath: toolchain.uboXpiPath,
     mode: "filtered",
-    userFilters: `${CANARY_RULE}\n${userFilters}`,
+    userFilters: `${CANARY_RULE}\n${rules}`,
     keepProfile: parsedArgs.keepProfile,
   });
 
-  const gate = startPreviewGate(config.targets.map((target) => target.url));
+  const gate = startPreviewGate(urls);
 
   try {
     const proc = launchFirefox(

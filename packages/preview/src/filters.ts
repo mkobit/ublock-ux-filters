@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import type { CompiledEntry, CompiledManifest } from "@ubdf/builder/compiler";
 import { composeFragments, orderEntries } from "@ubdf/builder/compiler";
 import type { CanonicalFilterId, HostMeta } from "@ubdf/schema";
+import { createLocalWebHandler } from "../../web/src/index.ts";
 
 export function compiledFilterPath(
   distDir: string,
@@ -98,6 +99,28 @@ export function loadComposedVariantRules(
     );
   }
   return result.content;
+}
+
+/**
+ * Loads the rules of a list address from the local build. It runs the code of the
+ * list endpoint, so the rules are the same as the endpoint gives for this build.
+ */
+export async function loadListRules(
+  distDir: string,
+  address: string,
+): Promise<{ rules: string; ids: string[] }> {
+  const list = address.slice(address.lastIndexOf("/bundles/") + 1);
+  const url = new URL(
+    list.startsWith("bundles/") ? list : `bundles/${list}`,
+    "http://localhost/",
+  );
+  const response = await createLocalWebHandler(distDir)(new Request(url));
+  const rules = await response.text();
+  if (!response.ok) {
+    throw new Error(`Cannot load the list '${address}': ${rules.trim()}`);
+  }
+  const included = rules.match(/^! Included: (.+)$/m)?.[1] ?? "";
+  return { rules, ids: included.split(", ").filter(Boolean) };
 }
 
 /**

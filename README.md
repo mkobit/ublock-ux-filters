@@ -67,7 +67,7 @@ result = (bundle ∪ include) − exclude
 The [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/) builds an address for you. It can also load an address that you use now, so that you can change it.
 
 Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
-For a version that never changes, use a [GitHub release](#subscription-publishing).
+For a version that never changes, use a [GitHub release](#subscription-publishing). A release has the same bundles with the same names.
 
 ### Install a list
 
@@ -233,6 +233,12 @@ The redirect check ignores the scheme, `www.`, query, fragment, trailing slash, 
 
   ```sh
   mise exec -- bun run preview --host news.ycombinator.com
+  ```
+
+  To test a mix of filters, pass a list address or its last part. The rules are the same as the endpoint gives for your local build:
+
+  ```sh
+  mise exec -- bun run preview --list 'dark-mode?exclude=costco.com'
   ```
 
   Each tab waits on a local page until uBlock Origin applies the filter, and then opens the target.

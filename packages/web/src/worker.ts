@@ -5,6 +5,7 @@ import {
   stripFragmentHeaders,
 } from "../../schema/src/index.ts";
 import { MAX_FILTERS, MAX_NAMES } from "./limits.ts";
+import { REPOSITORY_URL } from "./links.ts";
 
 export interface AssetsBinding {
   fetch(input: Request | string): Promise<Response>;
@@ -14,7 +15,6 @@ export interface WorkerEnv {
   ASSETS: AssetsBinding;
 }
 
-const HOMEPAGE_URL = "https://github.com/mkobit/ublock-ux-filters";
 const LIST_CACHE_CONTROL = "public, max-age=300";
 const BUNDLE_ROOT = "/bundles/";
 
@@ -209,7 +209,7 @@ async function composeBundle(
     `! Title: ${name} (custom)`,
     `! Expires: ${manifest.expires}`,
     `! Version: ${manifest.version}`,
-    `! Homepage: ${HOMEPAGE_URL}`,
+    `! Homepage: ${REPOSITORY_URL}`,
     `! Included: ${selected.join(", ")}`,
     ...(skipped ? [`! Skipped unknown names: ${skipped}`] : []),
   ].join("\n");

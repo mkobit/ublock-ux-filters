@@ -64,7 +64,7 @@ result = (bundle ∪ include) − exclude
 - `exclude` wins over `include` and the bundle. The one exception is a filter that another selected filter needs: it stays in the list.
 - Unknown names are skipped and listed at the top of the file, so a removed filter does not stop your updates. If no filters are left, the address returns an error.
 
-The [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/) can build an address for you.
+The [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/) builds an address for you. It can also load an address that you use now, so that you can change it.
 
 Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
 For a version that never changes, use a [GitHub release](#subscription-publishing).
@@ -74,7 +74,7 @@ For a version that never changes, use a [GitHub release](#subscription-publishin
 1. Open the uBlock Origin dashboard.
 2. Select the **Filter lists** tab.
 3. Expand **Custom** and select **Import...**.
-4. Paste one of the URLs above, or click a **Subscribe** link in the web catalog.
+4. Paste one of the URLs above, or an address from the web catalog.
 5. Select **Apply changes**.
 
 ### Confirm visually
@@ -113,7 +113,7 @@ For repeat builds, use `mise exec -- bun run build --incremental` to reuse uncha
 ### Build the web catalog
 
 After `mise exec -- bun run build`, generate the static filter catalog in `dist-web/` from `dist/`.
-Pass `--base-url <url>` or set `WEB_BASE_URL` so the build can emit canonical `abp:subscribe` links (the command fails early if neither is set):
+Pass `--base-url <url>` or set `WEB_BASE_URL` so the page can show complete list addresses (the command fails early if neither is set):
 
 ```sh
 mise exec -- bun run build:web --base-url https://example.com

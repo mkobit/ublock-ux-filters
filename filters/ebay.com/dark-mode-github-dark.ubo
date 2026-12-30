@@ -25,9 +25,10 @@ ebay.com##p, li, dd, dt:style(color: #d1d5db !important;)
 ebay.com##small, .secondary-text, [class*="subtext"], [class*="subtitle"]:style(color: #8b949e !important;)
 
 ! Links
-ebay.com##a:link:style(color: #58a6ff !important;)
-ebay.com##a:visited:style(color: #8957e5 !important;)
-ebay.com##a:hover:style(color: #79c0ff !important;)
+! Promotional banners set their own text and background colors, so keep those pairs together.
+ebay.com##a:link:where(:not([class*="dp-banner"], [class*="dp-banner"] *, [class*="multi_cta_banner"], .text-inherit)):style(color: #58a6ff !important;)
+ebay.com##a:visited:where(:not([class*="dp-banner"], [class*="dp-banner"] *, [class*="multi_cta_banner"], .text-inherit)):style(color: #8957e5 !important;)
+ebay.com##a:hover:where(:not([class*="dp-banner"], [class*="dp-banner"] *, [class*="multi_cta_banner"], .text-inherit)):style(color: #79c0ff !important;)
 
 ! ==========================================================================
 ! 3. GLOBAL HEADER, SEARCH BAR & NAVIGATION (#gh, .gh-*, .vl-flyout-nav)
@@ -37,8 +38,11 @@ ebay.com##header#gh, #gh, #gh-top, #gh-gb, .gh-w, [class*="gh-header"]:style(bac
 ebay.com###gh-v4n, #gh-p, #gh-eb, .gh-menu, .gh-t, .gh-eb-li-a:style(color: #c9d1d9 !important;)
 ebay.com###gh-ug, #gh-ug a, .gh-ua:style(color: #c9d1d9 !important;)
 
+ebay.com##.gh-identity span, .gh-categories__title:style(color: #c9d1d9 !important;)
+ebay.com##.home-flyout-menu:style(border-color: #21262d !important;)
+
 ! Search bar outer container & category selector
-ebay.com##.gh-tb, #gh-ac-box, #gh-ac-box2, .gh-search, .gh-search__input-container, .gh-search__input-wrapper, #gh-f:style(background-color: #0d1117 !important; border-color: #30363d !important; color: #d1d5db !important;)
+ebay.com##.gh-tb, #gh-ac-box, #gh-ac-box2, .gh-search, .gh-search__wrap, .gh-search__input-container, .gh-search__input-wrapper, #gh-f:style(background-color: #0d1117 !important; border-color: #30363d !important; color: #d1d5db !important;)
 ebay.com##input#gh-ac, input[name="_nkw"], .gh-search__input:style(color-scheme: dark !important; background-color: transparent !important; color: #f0f6fc !important; caret-color: #58a6ff !important; border: none !important; outline: none !important; box-shadow: none !important;)
 ebay.com###gh-ac-box:focus-within, #gh-ac-box2:focus-within, .gh-search__input-container:focus-within:style(border-color: #58a6ff !important; box-shadow: 0 0 0 2px rgba(56, 139, 253, 0.3) !important;)
 ebay.com###gh-cat-box, select#gh-cat, .gh-search-categories:style(color-scheme: dark !important; background-color: #161b22 !important; color: #8b949e !important; border-color: #30363d !important;)
@@ -49,7 +53,7 @@ ebay.com###gh-search-btn *, button#gh-btn *, .gh-search-button *, .gh-search-but
 ebay.com###gh-search-btn:hover, input#gh-btn:hover, button#gh-btn:hover, .gh-search-button:hover, .gh-search-button__btn:hover:style(background-color: #388bfd !important;)
 
 ! Header popover menus & Search autocomplete dropdown
-ebay.com###ui-id-1, .ui-autocomplete, [class*="gh-ac-"], [class*="gh-submenu"], .gh-dd, #gh-eb-My-o, .gh-flyout, .gh-flyout__dialog, .gh-flyout__menu, [class*="gh-flyout__"], .gh-menu__flyout, .expand-dialog, [class*="expand-dialog"], [class*="popover"]:style(background-color: #161b22 !important; color: #c9d1d9 !important; border: 1px solid #30363d !important; box-shadow: 0 8px 24px rgba(1, 4, 9, 0.85) !important;)
+ebay.com###ui-id-1, .ui-autocomplete, [class*="gh-ac-"], [class*="gh-submenu"], .gh-dd, #gh-eb-My-o, .gh-flyout__dialog, .gh-flyout__menu, .gh-menu__flyout, .expand-dialog, [class*="expand-dialog"], [class*="popover"]:style(background-color: #161b22 !important; color: #c9d1d9 !important; border: 1px solid #30363d !important; box-shadow: 0 8px 24px rgba(1, 4, 9, 0.85) !important;)
 ebay.com##.gh-flyout__dialog *, .gh-flyout__menu *, [class*="gh-submenu"] *, #gh-eb-My-o *:style(background-color: transparent !important;)
 ebay.com##.ui-autocomplete li a, .ui-menu-item a, [class*="gh-ac-"] a, [class*="autocomplete"] a, .gh-flyout a, .gh-flyout__menu li a:style(color: #c9d1d9 !important;)
 ebay.com##.ui-autocomplete li span, .ui-menu-item span, [class*="gh-ac-"] span:style(color: #c9d1d9 !important;)
@@ -81,8 +85,8 @@ ebay.com##select, option:style(color-scheme: dark !important; background-color: 
 ebay.com##select:focus:style(border-color: #58a6ff !important; box-shadow: 0 0 0 3px rgba(56, 139, 253, 0.3) !important;)
 
 ! Standard, primary & secondary buttons
-ebay.com##button:not(.btn--primary):not(#gh-search-btn):not(#gh-btn):not(.gh-search-button):not(.gh-search-button__btn), .btn:not(.btn--primary):not(#gh-search-btn):not(#gh-btn), .fake-btn:not(.fake-btn--primary):style(background-color: #21262d !important; color: #c9d1d9 !important; border: 1px solid #30363d !important;)
-ebay.com##button:not(.btn--primary):not(#gh-search-btn):not(#gh-btn):not(.gh-search-button):not(.gh-search-button__btn):hover, .btn:not(.btn--primary):not(#gh-search-btn):not(#gh-btn):hover, .fake-btn:not(.fake-btn--primary):hover:style(background-color: #30363d !important; border-color: #8b949e !important;)
+ebay.com##button:not(.gh-flyout__target):not(.btn--primary):not(#gh-search-btn):not(#gh-btn):not(.gh-search-button):not(.gh-search-button__btn), .btn:not(.btn--primary):not(#gh-search-btn):not(#gh-btn), .fake-btn:not(.fake-btn--primary):style(background-color: #21262d !important; color: #c9d1d9 !important; border: 1px solid #30363d !important;)
+ebay.com##button:not(.gh-flyout__target):not(.btn--primary):not(#gh-search-btn):not(#gh-btn):not(.gh-search-button):not(.gh-search-button__btn):hover, .btn:not(.btn--primary):not(#gh-search-btn):not(#gh-btn):hover, .fake-btn:not(.fake-btn--primary):hover:style(background-color: #30363d !important; border-color: #8b949e !important;)
 ebay.com##.btn--primary, .fake-btn--primary, .x-bin-action .btn, button[type="submit"]:not(#gh-search-btn):not(#gh-btn):not(.gh-search-button):style(background-color: #238636 !important; color: #ffffff !important; border: 1px solid #2ea043 !important;)
 ebay.com##.btn--primary:hover, .fake-btn--primary:hover, .x-bin-action .btn:hover:style(background-color: #2ea043 !important;)
 ebay.com##.btn--secondary, .fake-btn--secondary, .x-atc-action .btn:style(background-color: #21262d !important; color: #58a6ff !important; border: 1px solid #30363d !important;)
@@ -94,6 +98,11 @@ ebay.com##.btn--secondary:hover, .fake-btn--secondary:hover, .x-atc-action .btn:
 ebay.com##.vl-banner, [class*="vl-banner"], [class*="vl-card"], [class*="hl-card"], [class*="vl-module"], [class*="vl-carousel"]:style(background-color: #161b22 !important; color: #c9d1d9 !important; border-color: #30363d !important;)
 ebay.com##.vl-card__header, [class*="vl-card"] h2, [class*="vl-card"] h3, [class*="vl-module"] h2:style(color: #c9d1d9 !important;)
 ebay.com##button.carousel__control, [class*="carousel__control"]:style(background-color: #21262d !important; color: #c9d1d9 !important; border: 1px solid #30363d !important;)
+! Keep each banner's own text color on its own background color
+ebay.com##[class*="dp-banner-color-theme__container"] :is(h1, h2, h3, p), div:has(> h2 > .dp-banner-color-theme__container) :is(h2, p):style(color: inherit !important;)
+! Labels and seller names on top of video cards
+ebay.com##.vl-live-event-video-card__background a:any-link:style(color: #ffffff !important;)
+ebay.com##.carousel__playback svg, .carousel__playback svg *, .vl-pause-play-button svg, .vl-pause-play-button svg *:style(fill: #c9d1d9 !important; color: #c9d1d9 !important;)
 
 ! Keep product images crisp and un-inverted on dark surfaces
 ebay.com##.s-item__image-wrapper, .s-card__image-wrapper, .ux-image-carousel-item, [class*="image-treatment"]:style(background-color: #161b22 !important; border-radius: 6px !important;)

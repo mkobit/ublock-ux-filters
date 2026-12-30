@@ -23,16 +23,16 @@ interface ManifestEntry {
   resolvedIncludes: CanonicalFilterId[];
 }
 
-interface ManifestSet {
+interface ManifestBundle {
   name: string;
-  setPath: string;
+  path: string;
   members: CanonicalFilterId[];
 }
 
 interface ReleaseManifest {
   version: string;
   expires: string;
-  sets: Record<string, ManifestSet>;
+  bundles: Record<string, ManifestBundle>;
   entries: Record<CanonicalFilterId, ManifestEntry>;
 }
 
@@ -50,7 +50,7 @@ function parseManifest(raw: unknown): ReleaseManifest {
     typeof raw.version !== "string" ||
     !/^[a-z0-9][a-z0-9.-]*$/.test(raw.version) ||
     typeof raw.expires !== "string" ||
-    !isRecord(raw.sets) ||
+    !isRecord(raw.bundles) ||
     !isRecord(raw.entries)
   ) {
     return fail("dist/manifest.json has an invalid release structure");
@@ -76,29 +76,29 @@ function parseManifest(raw: unknown): ReleaseManifest {
     };
   }
 
-  const sets: Record<string, ManifestSet> = {};
-  for (const [name, setValue] of Object.entries(raw.sets)) {
+  const bundles: Record<string, ManifestBundle> = {};
+  for (const [name, value] of Object.entries(raw.bundles)) {
     if (
       !/^[a-z0-9-]+$/.test(name) ||
-      !isRecord(setValue) ||
-      setValue.name !== name ||
-      setValue.setPath !== `sets/${name}.txt` ||
-      !Array.isArray(setValue.members) ||
-      setValue.members.some(
+      !isRecord(value) ||
+      value.name !== name ||
+      value.path !== `bundles/${name}.txt` ||
+      !Array.isArray(value.members) ||
+      value.members.some(
         (member) =>
           typeof member !== "string" || !Object.hasOwn(entries, member),
       )
     ) {
-      return fail(`dist/manifest.json has an invalid set: ${name}`);
+      return fail(`dist/manifest.json has an invalid bundle: ${name}`);
     }
-    sets[name] = {
+    bundles[name] = {
       name,
-      setPath: setValue.setPath,
-      members: setValue.members as CanonicalFilterId[],
+      path: value.path,
+      members: value.members as CanonicalFilterId[],
     };
   }
 
-  return { version: raw.version, expires: raw.expires, sets, entries };
+  return { version: raw.version, expires: raw.expires, bundles, entries };
 }
 
 async function readDistFile(path: string) {
@@ -134,7 +134,7 @@ async function stageRelease() {
   const paths = new Set<string>(["manifest.json"]);
   for (const entry of Object.values(manifest.entries))
     paths.add(entry.fragmentPath);
-  for (const set of Object.values(manifest.sets)) paths.add(set.setPath);
+  for (const bundle of Object.values(manifest.bundles)) paths.add(bundle.path);
 
   const files = new Map<string, Buffer>([["manifest.json", manifestBytes]]);
   for (const path of [...paths].sort()) {
@@ -147,9 +147,9 @@ async function stageRelease() {
       { resolvedIncludes: entry.resolvedIncludes },
     ]),
   );
-  for (const [name, set] of Object.entries(manifest.sets)) {
-    const content = files.get(set.setPath)!.toString("utf8");
-    const included = orderEntries(set.members, entryGraph).join(", ");
+  for (const [name, bundle] of Object.entries(manifest.bundles)) {
+    const content = files.get(bundle.path)!.toString("utf8");
+    const included = orderEntries(bundle.members, entryGraph).join(", ");
     const expectedHeader =
       [
         `! Title: ${name}`,
@@ -160,7 +160,7 @@ async function stageRelease() {
       ].join("\n") + "\n\n";
     if (!content.startsWith(expectedHeader)) {
       return fail(
-        `dist/${set.setPath} has a header that does not match its manifest`,
+        `dist/${bundle.path} has a header that does not match its manifest`,
       );
     }
   }
@@ -173,13 +173,13 @@ async function stageRelease() {
       const bundlePath = join(bundleDir, path);
       await mkdir(dirname(bundlePath), { recursive: true });
       await writeFile(bundlePath, bytes);
-      if (path.startsWith("sets/")) {
-        const setPath = join(releaseDir, path);
-        await mkdir(dirname(setPath), { recursive: true });
-        await writeFile(setPath, bytes);
+      if (path.startsWith("bundles/")) {
+        const bundlePath = join(releaseDir, path);
+        await mkdir(dirname(bundlePath), { recursive: true });
+        await writeFile(bundlePath, bytes);
       }
     }
-    await mkdir(join(releaseDir, "sets"), { recursive: true });
+    await mkdir(join(releaseDir, "bundles"), { recursive: true });
 
     execFileSync("tar", [
       "--format=gnu",

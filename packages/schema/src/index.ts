@@ -29,7 +29,7 @@ export interface HostMeta {
   preview?: PreviewMeta;
 }
 
-export interface FilterSetMeta {
+export interface BundleMeta {
   name: string;
   description: string;
   mode: "all-defaults" | "tag" | "explicit";
@@ -44,10 +44,10 @@ export interface ManifestHost {
   variants: string[];
 }
 
-export interface ManifestSet {
+export interface ManifestBundle {
   name: string;
   description: string;
-  setPath: string;
+  path: string;
   members: string[];
 }
 
@@ -68,7 +68,7 @@ export interface BuildManifest {
   generatedAt: string;
   expires: string;
   hosts: Record<string, ManifestHost>;
-  sets: Record<string, ManifestSet>;
+  bundles: Record<string, ManifestBundle>;
   aliases: Record<string, string>;
   entries: Record<string, ManifestEntry>;
 }
@@ -98,7 +98,7 @@ const HOST_KEYS = new Set([
 const VARIANT_KEYS = new Set(["file", "description", "tags", "includes"]);
 const PREVIEW_KEYS = new Set(["ci", "targets"]);
 const PREVIEW_TARGET_KEYS = new Set(["url", "label", "ci", "wait_for"]);
-const FILTER_SET_KEYS = new Set([
+const BUNDLE_KEYS = new Set([
   "name",
   "description",
   "mode",
@@ -418,17 +418,14 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   return result;
 }
 
-export function parseFilterSetMeta(
-  value: unknown,
-  fileStem: string,
-): FilterSetMeta {
-  const raw = readRecord(value, "Set descriptor");
-  assertAllowedKeys(raw, FILTER_SET_KEYS, "Set descriptor");
+export function parseBundleMeta(value: unknown, fileStem: string): BundleMeta {
+  const raw = readRecord(value, "Bundle descriptor");
+  assertAllowedKeys(raw, BUNDLE_KEYS, "Bundle descriptor");
   const name = readText(raw.name, "name");
-  if (!slug.test(name) || name !== fileStem) {
+  if (!slug.test(name) || name !== fileStem || name === EMPTY_BUNDLE) {
     return invalid(
       "name",
-      "a lowercase set identifier that matches its file name",
+      `a lowercase bundle identifier that matches its file name and is not ${EMPTY_BUNDLE}`,
     );
   }
 
@@ -437,7 +434,7 @@ export function parseFilterSetMeta(
     return invalid("mode", "all-defaults, tag, or explicit");
   }
 
-  const result: FilterSetMeta = {
+  const result: BundleMeta = {
     name,
     description: readText(raw.description, "description"),
     mode,
@@ -460,4 +457,72 @@ export function parseFilterSetMeta(
     result.exclude = readList(raw.exclude, "exclude", readFilterToken);
   }
   return result;
+}
+
+// The bundle that starts with no filters. It has no descriptor.
+export const EMPTY_BUNDLE = "none";
+
+export interface SelectionCatalog {
+  ids: ReadonlySet<string>;
+  // Host to the ID of its default filter.
+  defaults: ReadonlyMap<string, string>;
+  // Retired ID to current ID.
+  aliases: ReadonlyMap<string, string>;
+}
+
+export interface Selection {
+  ids: string[];
+  unknown: string[];
+}
+
+function siteOf(id: string): string {
+  return id.split("::", 1)[0] ?? id;
+}
+
+/**
+ * Selects filters with set math, so the order of names does not matter:
+ *
+ *   result = ((bundle - sites(include)) + include) - exclude
+ *
+ * A name is `host::variant`, or `host`. In `include`, a host means its default filter.
+ * In `exclude`, a host means all its filters. `sites(include)` is every filter of
+ * each site that `include` names, so an included filter replaces the bundle's choice.
+ */
+export function selectFilters(
+  catalog: SelectionCatalog,
+  bundle: Iterable<string>,
+  include: readonly string[] = [],
+  exclude: readonly string[] = [],
+): Selection {
+  const unknown = new Set<string>();
+  const current = (id: string) => {
+    const target = catalog.aliases.get(id) ?? id;
+    return catalog.ids.has(target) ? [target] : [];
+  };
+  const resolve = (
+    names: readonly string[],
+    idsOfHost: (host: string) => string[],
+  ) => {
+    const ids = new Set<string>();
+    for (const name of names) {
+      const found = name.includes("::") ? current(name) : idsOfHost(name);
+      if (found.length === 0) unknown.add(name);
+      for (const id of found) ids.add(id);
+    }
+    return ids;
+  };
+
+  const included = resolve(include, (host) => {
+    const id = catalog.defaults.get(host);
+    return id === undefined ? [] : [id];
+  });
+  const excluded = resolve(exclude, (host) =>
+    [...catalog.ids].filter((id) => siteOf(id) === host),
+  );
+  const replacedSites = new Set([...included].map(siteOf));
+  const kept = [...bundle].filter((id) => !replacedSites.has(siteOf(id)));
+  const ids = [...new Set([...kept, ...included])]
+    .filter((id) => !excluded.has(id))
+    .sort();
+  return { ids, unknown: [...unknown].sort() };
 }

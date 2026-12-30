@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   matchesAllowedDomain,
-  parseFilterSetMeta,
+  parseBundleMeta,
   parseHostMeta,
+  selectFilters,
   splitFilterToken,
   stripFragmentHeaders,
 } from "./index.ts";
@@ -325,9 +326,9 @@ describe("Host descriptors", () => {
   });
 });
 
-describe("Set descriptors", () => {
+describe("Bundle descriptors", () => {
   test("Accepts all-defaults without additional selectors", () => {
-    const result = parseFilterSetMeta(
+    const result = parseBundleMeta(
       {
         name: "all-defaults",
         description: "Default variants",
@@ -345,7 +346,7 @@ describe("Set descriptors", () => {
 
   test("Preserves a tag and exclusions", () => {
     expect(
-      parseFilterSetMeta(
+      parseBundleMeta(
         {
           ...set,
           mode: "tag",
@@ -365,7 +366,7 @@ describe("Set descriptors", () => {
 
   test("Preserves host and variant selections in explicit mode", () => {
     expect(
-      parseFilterSetMeta(
+      parseBundleMeta(
         {
           ...set,
           mode: "explicit",
@@ -385,6 +386,11 @@ describe("Set descriptors", () => {
     [
       "The filename differs from the set name",
       { ...set, name: "other", mode: "tag", tag: "dark-mode" },
+      /name/,
+    ],
+    [
+      "The name is reserved",
+      { ...set, name: "none", mode: "all-defaults" },
       /name/,
     ],
     ["The mode is unknown", { ...set, mode: "unknown" }, /mode/],
@@ -435,7 +441,7 @@ describe("Set descriptors", () => {
       /include.*nonempty/,
     ],
   ] as const)("%s", (_, raw, field) => {
-    expect(() => parseFilterSetMeta(raw, "dark-mode")).toThrow(field);
+    expect(() => parseBundleMeta(raw, "dark-mode")).toThrow(field);
   });
 });
 
@@ -490,5 +496,71 @@ describe("stripFragmentHeaders", () => {
     expect(stripFragmentHeaders(raw)).toBe(
       "! Keep this comment\nexample.com##.banner\n",
     );
+  });
+});
+
+describe("Filter selection", () => {
+  const catalog = {
+    ids: new Set([
+      "a.example::x",
+      "a.example::y",
+      "b.example::x",
+      "c.example::z",
+    ]),
+    defaults: new Map([
+      ["a.example", "a.example::x"],
+      ["b.example", "b.example::x"],
+    ]),
+    aliases: new Map([["a.example::old", "a.example::y"]]),
+  };
+  const bundle = ["a.example::x", "b.example::x"];
+  const select = (include: string[], exclude: string[] = [], start = bundle) =>
+    selectFilters(catalog, start, include, exclude);
+
+  test("adds to the bundle and removes from it", () => {
+    expect(select([]).ids).toEqual(bundle);
+    expect(select(["c.example::z"]).ids).toEqual([...bundle, "c.example::z"]);
+    expect(select([], ["a.example"]).ids).toEqual(["b.example::x"]);
+    expect(select(["b.example"], [], []).ids).toEqual(["b.example::x"]);
+  });
+
+  test("an included filter replaces the bundle's filters for that site only", () => {
+    expect(select(["a.example::y"]).ids).toEqual([
+      "a.example::y",
+      "b.example::x",
+    ]);
+    expect(select(["a.example::x", "a.example::y"]).ids).toEqual([
+      "a.example::x",
+      "a.example::y",
+      "b.example::x",
+    ]);
+  });
+
+  test("exclude always wins", () => {
+    expect(select(["a.example::y"], ["a.example"]).ids).toEqual([
+      "b.example::x",
+    ]);
+    expect(
+      select(["a.example::x", "a.example::y"], ["a.example::x"]).ids,
+    ).toEqual(["a.example::y", "b.example::x"]);
+  });
+
+  test("the order and number of names do not change the result", () => {
+    const names = ["a.example::y", "c.example::z", "a.example::old"];
+    const expected = select(names);
+    expect(select([...names].reverse())).toEqual(expected);
+    expect(select([...names, ...names])).toEqual(expected);
+    expect(selectFilters(catalog, [...bundle].reverse(), names)).toEqual(
+      expected,
+    );
+    // Applying the same selection to its result changes nothing.
+    expect(selectFilters(catalog, expected.ids, names)).toEqual(expected);
+  });
+
+  test("an unknown name changes nothing and is reported", () => {
+    expect(select(["a.example::gone", "c.example"], ["d.example"])).toEqual({
+      ids: bundle,
+      unknown: ["a.example::gone", "c.example", "d.example"],
+    });
   });
 });

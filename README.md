@@ -11,12 +11,12 @@ The current filters cover four sites:
 - [`filters/news.ycombinator.com/`](filters/news.ycombinator.com/) applies a GitHub Dark theme to Hacker News and Algolia Search (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/reddit.com/`](filters/reddit.com/) removes unauthenticated login modals and sign-in overlays on Reddit (`no-login-modals`, tags `ux`, `anti-nag`, `login-wall`).
 
-The compiler generates two subscription sets:
+The compiler generates two bundles:
 
-- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one (`costco.com`, `ebay.com`, `news.ycombinator.com`, and `reddit.com`).
-- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode` (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
+- [`all-defaults`](bundles/all-defaults.toml) selects the default variant for each site that declares one (`costco.com`, `ebay.com`, `news.ycombinator.com`, and `reddit.com`).
+- [`dark-mode`](bundles/dark-mode.toml) selects every variant tagged `dark-mode` (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 
-Both sets include the three dark-mode variants (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
+Both bundles include the three dark-mode variants (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 `all-defaults` also includes `reddit.com::no-login-modals`.
 
 ## Use the lists in uBlock Origin
@@ -26,22 +26,44 @@ Copy one of these URLs, or browse the [web catalog](https://ublock-ux-filters.mk
 - All default filters:
 
   ```text
-  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/sets/all-defaults.txt
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/bundles/all-defaults
   ```
 
 - Dark themes only:
 
   ```text
-  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/sets/dark-mode.txt
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/bundles/dark-mode
   ```
 
-- Only the filters that you name in the `include` query parameter, separated by commas:
+- Only the sites that you name:
 
   ```text
-  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/custom.txt?include=ebay.com,reddit.com
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/bundles/none?include=ebay.com,reddit.com
   ```
 
-  A host alone selects its default filter. To select a different one, use `<host>::<variant>`. The web catalog can build this URL for you.
+### Choose your own filters
+
+Start with a bundle, then change it with `include` and `exclude`:
+
+```text
+/bundles/dark-mode?exclude=costco.com
+/bundles/all-defaults?include=reddit.com::no-login-modals&exclude=ebay.com
+/bundles/none?include=ebay.com,reddit.com
+```
+
+The result is simple set math, so the order of names does not matter:
+
+```text
+result = ((bundle − sites named in include) ∪ include) − exclude
+```
+
+- `none` is the empty bundle.
+- `host::variant` names one filter. A host alone means its default filter in `include`, and all its filters in `exclude`.
+- An included filter replaces the filters that the bundle has for that site. To use two filters for one site, name both.
+- `exclude` always wins.
+- Unknown names are skipped and listed at the top of the file, so a removed filter does not stop your updates. If no filters are left, the address returns an error.
+
+The [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/) can build an address for you.
 
 Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
 For a version that never changes, use a [GitHub release](#subscription-publishing).
@@ -81,7 +103,7 @@ mise exec -- bun run build
 ```
 
 The compiler reads each site's `filter.toml` and `.ubo` files under [`filters/`](filters/).
-It validates the descriptors and filter rules, then writes the subscription lists to `dist/sets/`, individual variants to `dist/raw/`, and metadata to `dist/manifest.json`.
+It validates the descriptors and filter rules, then writes the subscription lists to `dist/bundles/`, individual variants to `dist/raw/`, and metadata to `dist/manifest.json`.
 For repeat builds, use `mise exec -- bun run build --incremental` to reuse unchanged output.
 
 ### Build the web catalog
@@ -93,7 +115,7 @@ Pass `--base-url <url>` or set `WEB_BASE_URL` so the build can emit canonical `a
 mise exec -- bun run build:web --base-url https://example.com
 ```
 
-Run `mise exec -- bun run dev:web` to build (with `http://localhost:8787`) and preview the catalog locally (including `/custom.txt?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
+Run `mise exec -- bun run dev:web` to build (with `http://localhost:8787`) and preview the catalog locally (including `/bundles/none?include=...`), or deploy with [`wrangler.jsonc`](wrangler.jsonc) using Cloudflare Workers Static Assets.
 
 Wrangler does not build the catalog.
 Run `bun run build` and `bun run build:web` before you run `wrangler dev` or `wrangler deploy`.
@@ -155,15 +177,16 @@ Key fields validated by [`packages/schema/src/index.ts`](packages/schema/src/ind
 - `[aliases]` (optional): maps retired `<variant>` or `<host>::<variant>` identifiers to current targets.
 - `[preview]` (optional): screenshot preview config with `ci` and `[[preview.targets]]` (`url`, `label`, optional `ci`, optional `wait_for`). Every preview `url` must use `https:` and match `allowed_domains`.
 
-### 4. Check set membership (`sets/*.toml`)
+### 4. Check bundle membership (`bundles/*.toml`)
 
-Set descriptors under [`sets/`](sets/) control which variants appear in each generated subscription list:
+Bundle descriptors under [`bundles/`](bundles/) control which variants appear in each generated subscription list:
 
-- [`sets/all-defaults.toml`](sets/all-defaults.toml) uses `mode = "all-defaults"` to include every host's `default_variant`.
-- [`sets/dark-mode.toml`](sets/dark-mode.toml) uses `mode = "tag"` with `tag = "dark-mode"` to include every variant that lists `"dark-mode"` in `tags`.
+- [`bundles/all-defaults.toml`](bundles/all-defaults.toml) uses `mode = "all-defaults"` to include every host's `default_variant`.
+- [`bundles/dark-mode.toml`](bundles/dark-mode.toml) uses `mode = "tag"` with `tag = "dark-mode"` to include every variant that lists `"dark-mode"` in `tags`.
 
-If your variant sets `default_variant` or includes `"dark-mode"` in `tags`, it joins those sets automatically.
-Sets can also use `mode = "explicit"` or `include` / `exclude` arrays with `<host>` or `<host>::<variant>` tokens.
+If your variant sets `default_variant` or includes `"dark-mode"` in `tags`, it joins those bundles automatically.
+Bundles can also use `mode = "explicit"`, and `include` and `exclude` arrays that follow [the same rules as the address](#choose-your-own-filters).
+In a bundle descriptor, an unknown name fails the build.
 
 ### 5. Lint, build, and test
 
@@ -188,7 +211,7 @@ mise exec -- bun packages/builder/src/index.ts build --host news.ycombinator.com
 Internal tooling and libraries under `packages/*` use the `@ubdf/*` scope.
 Per-host filter packages under `filters/*` use the `@ublock-ux-filters/*` scope (for example, `@ublock-ux-filters/ebay.com`, `@ublock-ux-filters/news.ycombinator.com`, and `@ublock-ux-filters/reddit.com`).
 
-- [`packages/schema`](packages/schema/): descriptor types, manifest types, `stripFragmentHeaders`, and runtime validation for `filter.toml` and `sets/*.toml`.
+- [`packages/schema`](packages/schema/): descriptor types, manifest types, `stripFragmentHeaders`, and runtime validation for `filter.toml` and `bundles/*.toml`.
 - [`packages/builder`](packages/builder/): `.ubo` linter (`@adguard/aglint`) and subscription compiler writing to `dist/`.
 - [`packages/web`](packages/web/): static filter catalog generator writing to `dist-web/`.
 - [`packages/preview`](packages/preview/): isolated Firefox and uBlock Origin preview, headless 3-way capture, and README demo recorder.
@@ -263,7 +286,7 @@ Do not install packages or run build code in that job.
 
 ### Stage assets locally
 
-After `mise exec -- bun run build`, run `mise exec -- bun run stage:release` to stage manifest-listed set files and `dist-bundle.tar.gz` under a unique `.artifacts/release/<version>-*/` directory.
+After `mise exec -- bun run build`, run `mise exec -- bun run stage:release` to stage manifest-listed bundle files and `dist-bundle.tar.gz` under a unique `.artifacts/release/<version>-*/` directory.
 The command prints the new output path, keeps earlier output directories, and requires GNU tar.
 
 ## Dependency and GitHub Actions updates
@@ -303,7 +326,7 @@ It does not check out or run pull request code.
 It deploys your own pull requests, and other pull requests that have the `preview-approved` label.
 Add the label after the last push. A later push needs the label again (remove it, then add it).
 It uses the token of the `production` environment, which only `main` can use.
-The preview uses the `/custom.txt` script from `main`.
+The preview uses the `/bundles/` script from `main`.
 
 ## License
 

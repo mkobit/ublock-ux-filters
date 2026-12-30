@@ -53,9 +53,14 @@ ${extra}
   );
 }
 
-async function writeSet(root: string, name: string, mode: string, extra = "") {
+async function writeBundle(
+  root: string,
+  name: string,
+  mode: string,
+  extra = "",
+) {
   await Bun.write(
-    join(root, "sets", `${name}.toml`),
+    join(root, "bundles", `${name}.toml`),
     `
 name = "${name}"
 description = "A subscription list"
@@ -142,11 +147,11 @@ test("Reuses validated variants and preserves full-build artifacts after source 
   });
 });
 
-test("Rebuilds graph and sets, removes stale artifacts, and invalidates shared inputs", async () => {
+test("Rebuilds graph and bundles, removes stale artifacts, and invalidates shared inputs", async () => {
   await fixture(async (root) => {
     await writeHost(root, "a.example", 'includes = ["b.example::dark"]');
     await writeHost(root, "b.example");
-    await writeSet(root, "all", "all-defaults");
+    await writeBundle(root, "all", "all-defaults");
     const calls: string[] = [];
     const spy: FilterParserAdapter = {
       async lint(filePath, content) {
@@ -179,7 +184,7 @@ tags = ["dark-mode"]
 `,
     );
     await Bun.write(
-      join(root, "sets/all.toml"),
+      join(root, "bundles/all.toml"),
       `
 name = "all"
 description = "Changed list"
@@ -190,8 +195,8 @@ include = ["a.example"]
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
     expect(
-      (await Bun.file(join(root, "incremental/manifest.json")).json()).sets.all
-        .members,
+      (await Bun.file(join(root, "incremental/manifest.json")).json()).bundles
+        .all.members,
     ).toEqual(["a.example::dark"]);
 
     await rm(join(root, "filters/b.example"), { recursive: true });
@@ -257,7 +262,7 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
   });
 });
 
-test("Builds raw files, a manifest, and each set mode in dependency order", async () => {
+test("Builds raw files, a manifest, and each bundle mode in dependency order", async () => {
   await fixture(async (root) => {
     await writeHost(root, "b.example");
     await writeHost(
@@ -265,39 +270,44 @@ test("Builds raw files, a manifest, and each set mode in dependency order", asyn
       "a.example",
       'includes = ["b.example::dark"]\n[aliases]\nold = "dark"',
     );
-    await writeSet(root, "all", "all-defaults");
-    await writeSet(
+    await writeBundle(root, "all", "all-defaults");
+    await writeBundle(
       root,
       "dark-mode",
       "tag",
       'tag = "dark-mode"\nexclude = ["a.example"]',
     );
-    await writeSet(root, "manual", "explicit", 'include = ["a.example::old"]');
+    await writeBundle(
+      root,
+      "manual",
+      "explicit",
+      'include = ["a.example::old"]',
+    );
     const manifest = await build(root);
 
     expect(manifest.aliases).toEqual({ "a.example::old": "a.example::dark" });
-    expect(manifest.sets.all?.members).toEqual([
+    expect(manifest.bundles.all?.members).toEqual([
       "a.example::dark",
       "b.example::dark",
     ]);
-    expect(manifest.sets["dark-mode"]?.members).toEqual(["b.example::dark"]);
-    expect(manifest.sets.manual?.members).toEqual(["a.example::dark"]);
+    expect(manifest.bundles["dark-mode"]?.members).toEqual(["b.example::dark"]);
+    expect(manifest.bundles.manual?.members).toEqual(["a.example::dark"]);
     expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(
       manifest,
     );
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
-    const list = await Bun.file(join(root, "dist/sets/manual.txt")).text();
+    const list = await Bun.file(join(root, "dist/bundles/manual.txt")).text();
     expect(list).toStartWith("! Title:");
     expect(list).toContain("! Expires: 1 day");
     expect(list).toContain(
       "b.example##html:style(color: black;)\na.example##html:style(color: black;)",
     );
 
-    await rm(join(root, "sets/manual.toml"));
+    await rm(join(root, "bundles/manual.toml"));
     await build(root);
-    expect(await Bun.file(join(root, "dist/sets/manual.txt")).exists()).toBe(
+    expect(await Bun.file(join(root, "dist/bundles/manual.txt")).exists()).toBe(
       false,
     );
   });
@@ -331,15 +341,15 @@ test.each([
   });
 });
 
-test("Rejects unknown set references", async () => {
+test("Rejects unknown bundle references", async () => {
   await fixture(async (root) => {
-    await writeSet(
+    await writeBundle(
       root,
       "manual",
       "explicit",
       'include = ["a.example::missing"]',
     );
-    await expect(build(root)).rejects.toMatchObject({ code: "INVALID_SET" });
+    await expect(build(root)).rejects.toMatchObject({ code: "INVALID_BUNDLE" });
   });
 });
 
@@ -371,13 +381,13 @@ test("Rejects source files and output parents reached through symlinks", async (
   });
 });
 
-test("Builds a selected host and its includes without emitting unrelated hosts or sets", async () => {
+test("Builds a selected host and its includes without emitting unrelated hosts or bundles", async () => {
   await fixture(async (rootDir) => {
     await writeHost(rootDir, "a.example", 'includes = ["b.example::dark"]');
     await writeHost(rootDir, "b.example");
     await writeHost(rootDir, "c.example");
     await Bun.write(join(rootDir, "filters/c.example/dark.ubo"), "BROKEN");
-    await writeSet(rootDir, "all", "all-defaults");
+    await writeBundle(rootDir, "all", "all-defaults");
     const manifest = await compileWorkspace(
       {
         rootDir,
@@ -393,7 +403,7 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
       "b.example::dark",
     ]);
     expect(Object.keys(manifest.hosts)).toEqual(["a.example", "b.example"]);
-    expect(manifest.sets).toEqual({});
+    expect(manifest.bundles).toEqual({});
     expect(
       await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
     ).toBe(false);
@@ -492,7 +502,7 @@ test.each([
   });
 });
 
-test("Resolves aliases for retired hosts in set selections and includes", async () => {
+test("Resolves aliases for retired hosts in bundle selections and includes", async () => {
   await fixture(async (root) => {
     await writeHost(root, "a.example", 'includes = ["old.example::dark"]');
     await writeHost(
@@ -500,7 +510,7 @@ test("Resolves aliases for retired hosts in set selections and includes", async 
       "b.example",
       '[aliases]\n"old.example::dark" = "dark"',
     );
-    await writeSet(
+    await writeBundle(
       root,
       "manual",
       "explicit",
@@ -510,7 +520,7 @@ test("Resolves aliases for retired hosts in set selections and includes", async 
     expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual([
       "b.example::dark",
     ]);
-    expect(manifest.sets.manual?.members).toEqual([
+    expect(manifest.bundles.manual?.members).toEqual([
       "a.example::dark",
       "b.example::dark",
     ]);
@@ -537,7 +547,7 @@ test("Protects unrelated files and rejects a competing output lock", async () =>
 test("Recovers the last valid output after an interruption between renames and permits a later build", async () => {
   await fixture(async (root) => {
     await writeHost(root, "a.example");
-    await writeSet(root, "all", "all-defaults");
+    await writeBundle(root, "all", "all-defaults");
     await compileWorkspace(
       {
         rootDir: root,
@@ -630,7 +640,7 @@ test("Recovers the last valid output after an interruption between renames and p
 test("Gives an actionable diagnostic for an active lock owner and preserves simultaneous writer integrity", async () => {
   await fixture(async (root) => {
     await writeHost(root, "a.example");
-    await writeSet(root, "all", "all-defaults");
+    await writeBundle(root, "all", "all-defaults");
 
     let releaseFirst!: () => void;
     let markFirstEntered!: () => void;
@@ -690,7 +700,9 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
-    expect(await Bun.file(join(root, "dist/sets/all.txt")).exists()).toBe(true);
+    expect(await Bun.file(join(root, "dist/bundles/all.txt")).exists()).toBe(
+      true,
+    );
     expect(
       (await readdir(root)).some((name) =>
         name.startsWith(".dist.filter-build"),
@@ -724,27 +736,27 @@ test("Passes allowed_domains from filter.toml to adapter.lint and rejects out-of
   });
 });
 
-test("lintWorkspace rejects invalid sets, unknown set members, alias conflicts, missing includes, cycles, orphans, and missing package.json", async () => {
+test("lintWorkspace rejects invalid bundles, unknown bundle members, alias conflicts, missing includes, cycles, orphans, and missing package.json", async () => {
   // Invalid set schema
   await fixture(async (root) => {
     await writeHost(root, "a.example");
-    await writeSet(root, "bad-set", "explicit");
+    await writeBundle(root, "bad-set", "explicit");
     await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
-      code: "INVALID_SET",
+      code: "INVALID_BUNDLE",
     });
   });
 
   // Set referencing unknown filter
   await fixture(async (root) => {
     await writeHost(root, "a.example");
-    await writeSet(
+    await writeBundle(
       root,
       "bad-ref",
       "explicit",
       'include = ["missing.example"]',
     );
     await expect(lintWorkspace(root, adapter)).rejects.toMatchObject({
-      code: "INVALID_SET",
+      code: "INVALID_BUNDLE",
     });
   });
 

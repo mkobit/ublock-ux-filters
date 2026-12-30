@@ -1,7 +1,7 @@
 ---
 
 name: filter-authoring
-description: Workflow for adding or updating uBlock Origin filter hosts and variants in this repository. Use when creating a .ubo fragment, editing filter.toml, adding a host workspace package, updating set membership, or validating filter builds.
+description: Workflow for adding or updating uBlock Origin filter hosts and variants in this repository. Use when creating a .ubo fragment, editing filter.toml, adding a host workspace package, updating bundle membership, or validating filter builds.
 ---
 
 # Filter authoring
@@ -27,10 +27,10 @@ Use this checklist when adding or updating a filter host or variant.
 - When adding a new host directory, create `filters/<host>/package.json` with `lint`, `build`, and `test` scripts matching existing host packages.
 - Run `mise exec -- bun install` after adding a new workspace package so `bun.lock` includes it.
 
-## 4. Set selection
+## 4. Bundle selection
 
-- Set `default_variant` in `filter.toml` to include the variant in `sets/all-defaults.toml`.
-- Add `"dark-mode"` to `tags` to include the variant in `sets/dark-mode.toml`, or update explicit selectors in `sets/*.toml`.
+- Set `default_variant` in `filter.toml` to include the variant in `bundles/all-defaults.toml`.
+- Add `"dark-mode"` to `tags` to include the variant in `bundles/dark-mode.toml`, or update explicit selectors in `bundles/*.toml`.
 
 ## 5. Validation
 
@@ -53,4 +53,4 @@ mise exec -- bun run typecheck
 ## 6. Evidence
 
 - Report the exact files changed and the commands run with their observed results.
-- Verify that expected variants appear in `dist/manifest.json` and `dist/sets/*.txt` after building; do not commit `dist/`.
+- Verify that expected variants appear in `dist/manifest.json` and `dist/bundles/*.txt` after building; do not commit `dist/`.

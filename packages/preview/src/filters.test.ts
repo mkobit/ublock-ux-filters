@@ -50,7 +50,7 @@ async function writeManifestFixture(root: string): Promise<string> {
         resolvedIncludes: [],
         fragmentPath: "raw/base.example/core.txt",
         ruleCount: 1,
-        sha256: "aaa",
+        sha256: "a".repeat(64),
       },
       "app.example/dark": {
         id: "app.example/dark",
@@ -61,7 +61,7 @@ async function writeManifestFixture(root: string): Promise<string> {
         resolvedIncludes: ["base.example/core"],
         fragmentPath: "raw/app.example/dark.txt",
         ruleCount: 1,
-        sha256: "bbb",
+        sha256: "b".repeat(64),
       },
     },
   };

@@ -8,6 +8,7 @@ import {
   rm,
 } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import { parseBuildManifest } from "../../schema/src/index.ts";
 import type { BuildManifest, VariantCatalogItem } from "./render.ts";
 import {
   normalizeBaseUrl,
@@ -58,7 +59,8 @@ async function readManifest(distDir: string): Promise<BuildManifest> {
       `Missing build manifest at ${manifestPath}. Run the filter build first.`,
     );
   }
-  return (await Bun.file(manifestPath).json()) as BuildManifest;
+  const raw: unknown = await Bun.file(manifestPath).json();
+  return parseBuildManifest(raw);
 }
 
 async function listHostAssets(
@@ -118,7 +120,7 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
 
   const variants: VariantCatalogItem[] = [];
   const assetCopies: Array<{ source: string; target: string }> = [];
-  const entries = Object.values(manifest.entries).sort((left, right) => {
+  const entries = [...manifest.entries.values()].sort((left, right) => {
     const hostCmp = left.host.localeCompare(right.host);
     return hostCmp !== 0 ? hostCmp : left.variant.localeCompare(right.variant);
   });
@@ -132,7 +134,7 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
       );
     }
     const rulesText = await Bun.file(fragmentSource).text();
-    const hostMeta = manifest.hosts[entry.host];
+    const hostMeta = manifest.hosts.get(entry.host);
     const displayName = hostMeta?.displayName ?? entry.host;
     const isDefault = hostMeta?.defaultVariant === entry.variant;
 
@@ -170,7 +172,7 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
       join(nextDir, "manifest.json"),
     );
 
-    for (const bundle of Object.values(manifest.bundles)) {
+    for (const bundle of manifest.bundles.values()) {
       const bundleSource = join(distDir, bundle.path);
       if (!(await pathStatus(bundleSource))?.isFile()) {
         throw new Error(

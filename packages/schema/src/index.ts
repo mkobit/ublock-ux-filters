@@ -22,8 +22,19 @@ import {
   parseVariantName,
   slug,
 } from "./domain.ts";
+import { invalid, readList, readRecord, readText } from "./readers.ts";
 
 export * from "./domain.ts";
+export * from "./manifest.ts";
+export {
+  invalid,
+  readCount,
+  readList,
+  readMap,
+  readParsed,
+  readRecord,
+  readText,
+} from "./readers.ts";
 
 export interface VariantMeta {
   file: string;
@@ -61,41 +72,6 @@ export interface BundleMeta {
   tag?: Tag;
   include?: FilterName[];
   exclude?: FilterName[];
-}
-
-export interface ManifestHost {
-  displayName: string;
-  defaultVariant?: string;
-  variants: string[];
-}
-
-export interface ManifestBundle {
-  name: string;
-  description: string;
-  path: string;
-  members: string[];
-}
-
-export interface ManifestEntry {
-  id: string;
-  host: string;
-  variant: string;
-  description: string;
-  tags: string[];
-  resolvedIncludes: string[];
-  fragmentPath: string;
-  ruleCount: number;
-  sha256: string;
-}
-
-export interface BuildManifest {
-  version: string;
-  generatedAt: string;
-  expires: string;
-  hosts: Record<string, ManifestHost>;
-  bundles: Record<string, ManifestBundle>;
-  aliases: Record<string, string>;
-  entries: Record<string, ManifestEntry>;
 }
 
 export function stripFragmentHeaders(fragment: string): string {
@@ -137,10 +113,6 @@ function isAllowedDomainPattern(value: string): boolean {
   return value.includes(".") && parseHost(value) !== null;
 }
 
-function invalid(field: string, expected: string): never {
-  throw new TypeError(`${field} must be ${expected}`);
-}
-
 function assertAllowedKeys(
   raw: Record<string, unknown>,
   allowed: ReadonlySet<string>,
@@ -153,43 +125,12 @@ function assertAllowedKeys(
   }
 }
 
-function readRecord(value: unknown, field: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) {
-    return invalid(field, "a table");
-  }
-  const prototype: unknown = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
-    return invalid(field, "a table");
-  }
-  return value as Record<string, unknown>;
-}
-
-function readText(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.trim() === "") {
-    return invalid(field, "a nonempty string");
-  }
-  return value;
-}
-
 function readAllowedDomain(value: unknown, field: string): string {
   const pattern = readText(value, field);
   if (!isAllowedDomainPattern(pattern)) {
     return invalid(field, "a domain or wildcard domain pattern");
   }
   return pattern;
-}
-
-function readList<T>(
-  value: unknown,
-  field: string,
-  readItem: (value: unknown, field: string) => T,
-): T[] {
-  if (!Array.isArray(value)) {
-    return invalid(field, "an array");
-  }
-  return Array.from(value, (item: unknown, index) =>
-    readItem(item, `${field}[${index}]`),
-  );
 }
 
 function readFilterToken(value: unknown, field: string): FilterName {

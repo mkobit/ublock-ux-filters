@@ -3,6 +3,7 @@ import { lstat, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseBuildManifest } from "@ubdf/schema";
 import type { FilterParserAdapter, LintOptions } from "./compiler.ts";
 import { compileWorkspace, lintWorkspace } from "./compiler.ts";
 import { aglintAdapter } from "./parser-adapter.ts";
@@ -285,22 +286,26 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     );
     const manifest = await build(root);
 
-    expect<unknown>(manifest.aliases).toEqual({
+    expect<unknown>(Object.fromEntries(manifest.aliases)).toEqual({
       "a.example/old": "a.example/dark",
     });
-    expect<unknown>(manifest.bundles.all?.members).toEqual([
-      "a.example/dark",
-      "b.example/dark",
-    ]);
-    expect<unknown>(manifest.bundles["dark-mode"]?.members).toEqual([
-      "b.example/dark",
-    ]);
-    expect<unknown>(manifest.bundles.manual?.members).toEqual([
-      "a.example/dark",
-    ]);
-    expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(
-      manifest,
-    );
+    expect<unknown>(
+      [...manifest.bundles.values()].find((bundle) => bundle.name === "all")
+        ?.members,
+    ).toEqual(["a.example/dark", "b.example/dark"]);
+    expect<unknown>(
+      [...manifest.bundles.values()].find(
+        (bundle) => bundle.name === "dark-mode",
+      )?.members,
+    ).toEqual(["b.example/dark"]);
+    expect<unknown>(
+      [...manifest.bundles.values()].find((bundle) => bundle.name === "manual")
+        ?.members,
+    ).toEqual(["a.example/dark"]);
+    const raw: unknown = await Bun.file(
+      join(root, "dist/manifest.json"),
+    ).json();
+    expect(parseBuildManifest(raw)).toEqual(manifest);
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
@@ -404,12 +409,15 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
       adapter,
       "a.example",
     );
-    expect(Object.keys(manifest.entries)).toEqual([
+    expect<readonly string[]>([...manifest.entries.keys()]).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);
-    expect(Object.keys(manifest.hosts)).toEqual(["a.example", "b.example"]);
-    expect(manifest.bundles).toEqual({});
+    expect<readonly string[]>([...manifest.hosts.keys()]).toEqual([
+      "a.example",
+      "b.example",
+    ]);
+    expect(manifest.bundles.size).toBe(0);
     expect(
       await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
     ).toBe(false);
@@ -456,19 +464,21 @@ tags = []
       "a.example",
     );
 
-    expect(Object.keys(manifest.entries)).toEqual([
+    expect<readonly string[]>([...manifest.entries.keys()]).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);
     expect<unknown>(
-      Object.values(manifest.entries).find(
+      [...manifest.entries.values()].find(
         (entry) => entry?.id === "a.example/dark",
       )?.resolvedIncludes,
     ).toEqual(["b.example/dark"]);
-    expect<unknown>(manifest.aliases).toEqual({
+    expect<unknown>(Object.fromEntries(manifest.aliases)).toEqual({
       "old.example/dark": "b.example/dark",
     });
-    expect(manifest.hosts["b.example"]?.variants).toEqual(["dark"]);
+    expect<unknown>(
+      [...manifest.hosts].find(([host]) => host === "b.example")?.[1].variants,
+    ).toEqual(["dark"]);
     expect(
       await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
     ).toBe(false);
@@ -526,14 +536,14 @@ test("Resolves aliases for retired hosts in bundle selections and includes", asy
     );
     const manifest = await build(root);
     expect<unknown>(
-      Object.values(manifest.entries).find(
+      [...manifest.entries.values()].find(
         (entry) => entry?.id === "a.example/dark",
       )?.resolvedIncludes,
     ).toEqual(["b.example/dark"]);
-    expect<unknown>(manifest.bundles.manual?.members).toEqual([
-      "a.example/dark",
-      "b.example/dark",
-    ]);
+    expect<unknown>(
+      [...manifest.bundles.values()].find((bundle) => bundle.name === "manual")
+        ?.members,
+    ).toEqual(["a.example/dark", "b.example/dark"]);
   });
 });
 

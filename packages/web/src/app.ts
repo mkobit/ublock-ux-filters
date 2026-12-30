@@ -1,11 +1,16 @@
 /// <reference lib="dom" />
-import { EMPTY_BUNDLE } from "../../schema/src/index.ts";
-import type { LoadedSelection, PageCatalog } from "./address.ts";
+import {
+  EMPTY_BUNDLE,
+  parseBundleSelection,
+  parseFilterId,
+} from "../../schema/src/index.ts";
+import type { LoadedSelection } from "./address.ts";
 import {
   buildAddress,
   loadSelection,
   namesFor,
   parseAddress,
+  parsePageCatalog,
   toQuery,
 } from "./address.ts";
 
@@ -15,9 +20,8 @@ function byId<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
-const catalog = JSON.parse(
-  byId("catalog-data").textContent ?? "",
-) as PageCatalog;
+const rawCatalog: unknown = JSON.parse(byId("catalog-data").textContent ?? "");
+const catalog = parsePageCatalog(rawCatalog);
 const baseUrl = document.documentElement.dataset.baseUrl || location.href;
 
 const search = byId<HTMLInputElement>("catalog-search");
@@ -43,13 +47,18 @@ const tagButtons = [
 ];
 
 const startingBundle =
-  starts.find((input) => input.defaultChecked)?.value ?? EMPTY_BUNDLE;
+  parseBundleSelection(
+    starts.find((input) => input.defaultChecked)?.value ?? "",
+  ) ?? EMPTY_BUNDLE;
 let activeTag = "";
 
 const currentBundle = () =>
-  starts.find((input) => input.checked)?.value ?? EMPTY_BUNDLE;
+  parseBundleSelection(starts.find((input) => input.checked)?.value ?? "") ??
+  EMPTY_BUNDLE;
 const currentIds = () =>
-  ticks.filter((input) => input.checked).map((input) => input.value);
+  ticks
+    .filter((input) => input.checked)
+    .flatMap((input) => parseFilterId(input.value) ?? []);
 
 function showSelection() {
   const bundle = currentBundle();
@@ -95,9 +104,9 @@ function setTag(tag: string) {
 }
 
 function applySelection(selection: Pick<LoadedSelection, "bundle" | "ids">) {
-  const ids = new Set(selection.ids);
   for (const input of starts) input.checked = input.value === selection.bundle;
-  for (const input of ticks) input.checked = ids.has(input.value);
+  for (const input of ticks)
+    input.checked = selection.ids.some((id) => id === input.value);
   showSelection();
 }
 
@@ -127,10 +136,18 @@ function restorePageState() {
   search.value = params.get("q") ?? "";
   setTag(params.get("tag") ?? "");
   showMatches();
+  const requested = parseBundleSelection(
+    params.get("bundle") ?? startingBundle,
+  );
+  const loaded =
+    requested === null ? undefined : loadSelection(catalog, requested, params);
   applySelection(
-    loadSelection(catalog, params.get("bundle") ?? startingBundle, params) ?? {
+    loaded ?? {
       bundle: startingBundle,
-      ids: catalog.bundles[startingBundle] ?? [],
+      ids:
+        startingBundle === EMPTY_BUNDLE
+          ? []
+          : [...(catalog.bundles.get(startingBundle) ?? [])],
     },
   );
 }
@@ -148,9 +165,12 @@ for (const button of tagButtons) {
 }
 for (const input of starts) {
   input.addEventListener("change", () => {
+    const bundle = parseBundleSelection(input.value);
+    if (bundle === null) return;
     applySelection({
-      bundle: input.value,
-      ids: catalog.bundles[input.value] ?? [],
+      bundle,
+      ids:
+        bundle === EMPTY_BUNDLE ? [] : [...(catalog.bundles.get(bundle) ?? [])],
     });
     savePageState();
   });

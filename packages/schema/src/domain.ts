@@ -11,6 +11,11 @@ export type GitSha = Brand<"GitSha">;
 export type Sha256 = Brand<"Sha256">;
 
 export const EMPTY_BUNDLE = "none";
+export type BundleSelection = BundleName | typeof EMPTY_BUNDLE;
+
+export function parseBundleSelection(text: string): BundleSelection | null {
+  return text === EMPTY_BUNDLE ? EMPTY_BUNDLE : parseBundleName(text);
+}
 
 export type FilterName =
   | { kind: "site"; host: Host }

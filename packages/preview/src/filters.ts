@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { CompiledEntry, CompiledManifest } from "@ubdf/builder/compiler";
 import { composeFragments, orderEntries } from "@ubdf/builder/compiler";
-import type { FilterId, HostMeta } from "@ubdf/schema";
+import type { BuildManifest, FilterId, HostMeta } from "@ubdf/schema";
 import {
   filterId,
   filterIdParts,
+  parseBuildManifest,
   parseFilterId,
   parseHost,
   parseVariantName,
@@ -20,24 +20,13 @@ export function compiledFilterPath(
   return join(distDir, "raw", host, `${variant}.txt`);
 }
 
-function readCompiledManifest(distDir: string): CompiledManifest | undefined {
+function readCompiledManifest(distDir: string): BuildManifest | undefined {
   const manifestPath = join(distDir, "manifest.json");
   if (!existsSync(manifestPath)) {
     return undefined;
   }
-  return JSON.parse(readFileSync(manifestPath, "utf8")) as CompiledManifest;
-}
-
-function buildEntriesMap(
-  manifest: CompiledManifest,
-): Map<FilterId, CompiledEntry> {
-  const entries = new Map<FilterId, CompiledEntry>();
-  for (const entry of Object.values(manifest.entries)) {
-    if (entry !== undefined) {
-      entries.set(entry.id, entry);
-    }
-  }
-  return entries;
+  const raw: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+  return parseBuildManifest(raw);
 }
 
 type ComposeResult =
@@ -51,7 +40,7 @@ function tryComposeFromDist(
 ): ComposeResult {
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
-    const entries = buildEntriesMap(manifest);
+    const { entries } = manifest;
     const parsedHost = parseHost(host);
     const parsedVariant = parseVariantName(variant);
     if (parsedHost === null || parsedVariant === null) {
@@ -182,7 +171,7 @@ export function getTransitiveVariantIds(
   const id = filterId(parsedHost, parsedVariant);
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
-    const entries = buildEntriesMap(manifest);
+    const { entries } = manifest;
     if (entries.has(id)) {
       return orderEntries([id], entries);
     }

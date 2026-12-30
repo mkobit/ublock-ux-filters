@@ -6,7 +6,6 @@ import type {
   ManifestHost,
 } from "../../schema/src/index.ts";
 import { EMPTY_BUNDLE } from "../../schema/src/index.ts";
-import type { PageCatalog } from "./address.ts";
 import { buildAddress } from "./address.ts";
 import { REPOSITORY_URL } from "./links.ts";
 
@@ -137,23 +136,24 @@ function renderVariantCard(item: VariantCatalogItem, checked: boolean): string {
 
 export function renderHtml(input: RenderCatalogInput): string {
   const { manifest, variants, baseUrl } = input;
-  const bundles = Object.values(manifest.bundles).sort((left, right) =>
+  const bundles = [...manifest.bundles.values()].sort((left, right) =>
     left.name.localeCompare(right.name),
   );
   const tags = collectTags(variants);
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
-  const start = manifest.bundles["all-defaults"] ?? bundles[0];
+  const start =
+    bundles.find((bundle) => bundle.name === "all-defaults") ?? bundles[0];
   const startName = start?.name ?? EMPTY_BUNDLE;
   const startMembers = new Set(start?.members);
 
-  const catalog: PageCatalog = {
-    ids: Object.keys(manifest.entries),
+  const catalog = {
+    ids: [...manifest.entries.keys()],
     defaults: Object.fromEntries(
       variants
         .filter((item) => item.isDefault)
         .map(({ entry }) => [entry.host, entry.id]),
     ),
-    aliases: manifest.aliases,
+    aliases: Object.fromEntries(manifest.aliases),
     bundles: Object.fromEntries(
       bundles.map((bundle) => [bundle.name, bundle.members]),
     ),

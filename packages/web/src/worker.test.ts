@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import type { BuildManifest } from "../../schema/src/index.ts";
 import { MAX_FILTERS, MAX_NAMES } from "./limits.ts";
 import worker, { type WorkerEnv } from "./worker.ts";
 
@@ -16,7 +15,7 @@ function entry(host: string, variant: string, resolvedIncludes: string[] = []) {
     resolvedIncludes,
     fragmentPath: `raw/${host}/${variant}.txt`,
     ruleCount: 1,
-    sha256: "abc",
+    sha256: "a".repeat(64),
   };
 }
 
@@ -27,33 +26,44 @@ function createManifest(
     entry("shared.example", "base"),
     entry("shop.example", "dark"),
   ],
-): BuildManifest {
+) {
+  const customEntries =
+    entries.length > 0 && entries[0]?.host !== "news.example";
   return {
     version: "abc1234",
     generatedAt: "2026-01-01T00:00:00.000Z",
     expires: "1 day",
-    hosts: {
-      "news.example": {
-        displayName: "News",
-        defaultVariant: "clean",
-        variants: ["clean", "dark"],
-      },
-      "shared.example": { displayName: "Shared", variants: ["base"] },
-      "shop.example": {
-        displayName: "Shop",
-        defaultVariant: "dark",
-        variants: ["dark"],
-      },
-    },
-    bundles: {
-      dark: {
-        name: "dark",
-        description: "Dark",
-        path: "bundles/dark.txt",
-        members: ["shop.example/dark"],
-      },
-    },
-    aliases: { "shop.example/black": "shop.example/dark" },
+    hosts: customEntries
+      ? Object.fromEntries(
+          entries.map((item) => [
+            item.host,
+            { displayName: item.host, variants: [item.variant] },
+          ]),
+        )
+      : {
+          "news.example": {
+            displayName: "News",
+            defaultVariant: "clean",
+            variants: ["clean", "dark"],
+          },
+          "shared.example": { displayName: "Shared", variants: ["base"] },
+          "shop.example": {
+            displayName: "Shop",
+            defaultVariant: "dark",
+            variants: ["dark"],
+          },
+        },
+    bundles: customEntries
+      ? {}
+      : {
+          dark: {
+            name: "dark",
+            description: "Dark",
+            path: "bundles/dark.txt",
+            members: ["shop.example/dark"],
+          },
+        },
+    aliases: customEntries ? {} : { "shop.example/black": "shop.example/dark" },
     entries: Object.fromEntries(entries.map((item) => [item.id, item])),
   };
 }
@@ -338,6 +348,30 @@ describe("bundle endpoint", () => {
       expect(response.status).toBe(500);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
     }
+  });
+
+  it("reports the field path for an invalid nested manifest field", async () => {
+    const manifest = createManifest();
+    const invalidManifest: unknown = {
+      ...manifest,
+      entries: {
+        ...manifest.entries,
+        "news.example/clean": {
+          ...manifest.entries["news.example/clean"],
+          ruleCount: "one",
+        },
+      },
+    };
+
+    const response = await get(
+      "/bundles/none?include=news.example",
+      createEnv({ manifest: invalidManifest }),
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe(
+      "Failed to load filter manifest. entries.news.example/clean.ruleCount must be a nonnegative integer\n",
+    );
   });
 });
 

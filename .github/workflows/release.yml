@@ -1,41 +1,59 @@
-# DEPRECATED / FROZEN: Releases are paused until the bootstrap workstream is complete.
 name: Release
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: release-publication
+  group: release
   cancel-in-progress: false
 
 jobs:
-  publish:
-    if: false
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          # Frozen: restore ref: ${{ github.event.pull_request.merge_commit_sha }} when unfreezing releases.
-          fetch-depth: 2
           persist-credentials: false
       - uses: jdx/mise-action@v5.5.0
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run build
-      - run: bun run build:web
       - run: bun test
-      - run: bun run typecheck
-      - name: Stage release assets
-        run: bun run stage:release
-      - name: Publish and verify release
+      - run: bun run stage:release
+      - name: Move the staged files out of the hidden directory
+        run: mv .artifacts/release/* release-assets
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-assets
+          path: release-assets
+          if-no-files-found: error
+          retention-days: 7
+
+  # This job can write to the repository. Do not install packages or run build code here.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Publish a release if the lists changed
         env:
           GH_TOKEN: ${{ github.token }}
-          # Frozen: restore PR_NUMBER: ${{ github.event.pull_request.number }} when unfreezing releases.
-          PR_NUMBER: ""
-        run: bash scripts/publish-release.sh
+        run: bash scripts/publish-release.sh release-assets

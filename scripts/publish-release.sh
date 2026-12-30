@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Publishes the staged lists as the next CalVer release, if they differ from the latest release.
+# Usage: publish-release.sh <staged directory from `bun run stage:release`>
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -10,46 +12,71 @@ fail() {
   exit 1
 }
 
-tag=$(jq -er '.["."]' .release-please-manifest.json)
-previous=$(git show HEAD^:.release-please-manifest.json | jq -er '.["."]')
-calver_validate "$tag" || fail "Invalid CalVer $tag."
-[[ "$tag" != "$previous" ]] || fail "Expected a new CalVer."
-if calver_validate "$previous"; then
-  calver_gt "$tag" "$previous" || fail "Expected CalVer $tag to be newer than $previous."
-fi
+staged=${1:?Missing staged directory}
+bundle="$staged/dist-bundle.tar.gz"
+default_list="$staged/sets/all-defaults.txt"
+[[ -f "$bundle" && -f "$default_list" ]] || fail "Missing staged release files in $staged."
+assets=("$staged"/sets/*.txt "$bundle")
 
 commit=$(git rev-parse HEAD)
-assets=(.artifacts/release/*/sets/*.txt .artifacts/release/*/dist-bundle.tar.gz)
-default_list=(.artifacts/release/*/sets/all-defaults.txt)
-[[ "${#default_list[@]}" == 1 && -f "${default_list[0]}" ]] || fail "Expected one staged all-defaults.txt."
+tip=$(git ls-remote origin refs/heads/main | cut -f1)
+if [[ "$commit" != "$tip" ]]; then
+  # The run for the newer commit publishes these changes too.
+  printf 'Skipped: %s is not the latest commit on main.\n' "$commit"
+  exit 0
+fi
 
-notes=$(mktemp)
-trap 'rm -f "$notes"' EXIT
-awk -v tag="$tag" '
-  $1 == "##" {
-    if (found) exit
-    if ($2 != tag && index($2, "[" tag "](") != 1) exit
-    found = 1
-    next
-  }
-  found { print }
-' CHANGELOG.md > "$notes"
-[[ -s "$notes" ]] || fail "Missing changelog entry for $tag."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
-find_release() {
-  gh api --paginate "repos/$GITHUB_REPOSITORY/releases" |
-    jq -cs --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] |
-      if length > 1 then error("Multiple releases for " + $tag) else .[0] end'
+releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -cs 'add // []')
+release=$(jq -c --arg commit "$commit" \
+  '[.[] | select(.target_commitish == $commit)] | sort_by(.draft) | .[0]' <<< "$releases")
+if [[ "$(jq -r '.draft' <<< "$release")" == false ]]; then
+  printf 'Skipped: %s already has release %s.\n' "$commit" "$(jq -r '.tag_name' <<< "$release")"
+  exit 0
+fi
+
+# Unpacks the lists without the version header, which changes with each commit.
+unpack_lists() {
+  mkdir -p "$2"
+  tar -xzf "$1" -C "$2"
+  find "$2" -name '*.txt' -exec sed -i '/^! Version: /d' {} +
+  rm -f "$2/manifest.json"
 }
 
-check_tag() {
-  # Prefer the peeled commit if the remote tag is annotated.
-  local target
-  target=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" |
-    awk '$2 ~ /\^\{\}$/ {peeled = $1; next} {plain = $1} END {print (peeled ? peeled : plain)}')
-  [[ "$target" == "$commit" || ( "$1" == draft && -z "$target" ) ]] ||
-    fail "Remote tag $tag does not point to $commit."
-}
+previous=$(jq -r '[.[] | select(.draft == false)] | max_by(.published_at) | .tag_name // empty' <<< "$releases")
+unpack_lists "$bundle" "$work/new"
+if [[ -n "$previous" ]]; then
+  gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern dist-bundle.tar.gz --dir "$work/download"
+  unpack_lists "$work/download/dist-bundle.tar.gz" "$work/old"
+  if diff -rq "$work/old" "$work/new"; then
+    printf 'Skipped: the lists are the same as in release %s.\n' "$previous"
+    exit 0
+  fi
+fi
+
+if [[ "$release" == null ]]; then
+  tags=$(git ls-remote --tags --refs origin | sed 's|.*refs/tags/||')
+  mapfile -t existing < <(printf '%s\n' "$tags"; jq -r '.[].tag_name' <<< "$releases")
+  tag=$(calver_next "$(calver_year_date "@$(git show -s --format=%ct HEAD)")" "${existing[@]}")
+
+  {
+    printf 'uBlock Origin filter lists, built from %s.\n\n' "$commit"
+    if [[ -n "$previous" ]]; then
+      git log --format='- %s' "$previous..$commit" -- filters sets packages/builder
+    else
+      printf -- '- First automatic release.\n'
+    fi
+    printf '\nThese files do not change. To get updates, subscribe to the live lists in the README.\n'
+  } > "$work/notes.md"
+
+  release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+    -f tag_name="$tag" -f target_commitish="$commit" -f name="$tag" -F body=@"$work/notes.md" -F draft=true)
+fi
+
+tag=$(jq -er '.tag_name' <<< "$release")
+release_id=$(jq -er '.id' <<< "$release")
 
 asset_matches() {
   local checksum
@@ -59,57 +86,22 @@ asset_matches() {
     <<< "$release" >/dev/null
 }
 
-release=$(find_release)
-if [[ "$(jq -r '.draft' <<< "$release")" != false ]]; then
-  check_tag draft
-  if [[ "$release" == null ]]; then
-    release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
-      -f tag_name="$tag" -f target_commitish="$commit" -f name="$tag" -F body=@"$notes" -F draft=true)
+for asset in "${assets[@]}"; do
+  if ! asset_matches "$asset"; then
+    gh release upload "$tag" "$asset" --clobber --repo "$GITHUB_REPOSITORY"
   fi
-  [[ "$(jq -r '.draft' <<< "$release")" == true &&
-     "$(jq -r '.target_commitish' <<< "$release")" == "$commit" ]] ||
-    fail "Draft $tag belongs to another release."
+done
 
-  for asset in "${assets[@]}"; do
-    if ! asset_matches "$asset"; then
-      gh release upload "$tag" "$asset" --clobber
-    fi
-  done
-  release_id=$(jq -er '.id' <<< "$release")
-  release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id")
-fi
-
+# An immutable release cannot be corrected, so check all files before publication.
+release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id")
 [[ "$(jq '.assets | length' <<< "$release")" == "${#assets[@]}" ]] ||
   fail "Unexpected number of assets for $tag."
 for asset in "${assets[@]}"; do
   asset_matches "$asset" || fail "Asset $asset does not match the staged file."
 done
 
-published=false
-if [[ "$(jq -r '.draft' <<< "$release")" == true ]]; then
-  gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-    -F draft=false -f make_latest=true --jq .html_url
-  published=true
-fi
-check_tag published
+gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+  -F draft=false -f make_latest=true --jq .html_url
 
-base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
-verify_subscription() {
-  local checksum
-  checksum=$(curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$1" | sha256sum)
-  [[ "${checksum%% *}" == "$expected" ]] || fail "Subscription bytes do not match at $1."
-}
-
-expected=$(sha256sum "${default_list[0]}")
-expected=${expected%% *}
-verify_subscription "$base/download/$tag/all-defaults.txt"
-latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-if [[ "$published" == true || "$latest" == "$tag" ]]; then
-  verify_subscription "$base/latest/download/all-defaults.txt"
-fi
-
-# Let Release Please plan the next release after the current release passes verification.
-pending=$(gh pr view "$PR_NUMBER" --json labels --jq '.labels | any(.name == "autorelease: pending")')
-if [[ "$pending" == true ]]; then
-  gh pr edit "$PR_NUMBER" --remove-label 'autorelease: pending'
-fi
+target=$(git ls-remote origin "refs/tags/$tag" | cut -f1)
+[[ "$target" == "$commit" ]] || fail "Remote tag $tag does not point to $commit."

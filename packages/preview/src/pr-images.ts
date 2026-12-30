@@ -11,6 +11,7 @@ import {
   type GitSha,
   parseGitSha,
   parseHost,
+  parseJson,
   parsePreviewLabel,
   parseVariantName,
 } from "@ubdf/schema";
@@ -76,7 +77,7 @@ function readResults(captureDir: string): unknown[] | null {
     return null;
   }
   try {
-    const report: unknown = JSON.parse(bytes.toString("utf8"));
+    const report = parseJson(bytes.toString("utf8"));
     return isRecord(report) && Array.isArray(report["results"])
       ? report["results"]
       : null;

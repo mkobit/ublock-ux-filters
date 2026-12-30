@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseBuildManifest } from "../../schema/src/index.ts";
+import { parseBuildManifest, readJson } from "../../schema/src/index.ts";
 import { buildWebCatalog, createLocalWebHandler } from "./index.ts";
 import type { BuildManifest } from "./render.ts";
 
@@ -48,7 +48,7 @@ describe("@ubdf/web end-to-end integration", () => {
       filtersDir: join(REPO_ROOT, "filters"),
     });
 
-    const raw: unknown = await Bun.file(join(outDir, "manifest.json")).json();
+    const raw = await readJson(Bun.file(join(outDir, "manifest.json")));
     manifest = parseBuildManifest(raw);
     const sortedEntryIds = [...manifest.entries.keys()].sort((a, b) =>
       a.localeCompare(b),
@@ -113,7 +113,7 @@ describe("@ubdf/web end-to-end integration", () => {
     expect(manifestResponse.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
     );
-    const raw: unknown = await manifestResponse.json();
+    const raw = await readJson(manifestResponse);
     const servedManifest = parseBuildManifest(raw);
     expect([...servedManifest.entries.keys()]).toEqual([
       ...manifest.entries.keys(),

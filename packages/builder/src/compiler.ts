@@ -46,6 +46,7 @@ import {
   parseSha256,
   readCount,
   readText as readField,
+  readJson,
   readMap,
   readParsed,
   readRecord,
@@ -192,7 +193,7 @@ async function cacheFor(
   try {
     await rejectSymlinks(root, path);
     if ((await status(path))?.isSymbolicLink()) return undefined;
-    const raw: unknown = await Bun.file(path).json();
+    const raw = await readJson(Bun.file(path));
     const value = readRecord(raw, "cache");
     if (value.version !== 1) return undefined;
     return {
@@ -288,9 +289,7 @@ async function outputEntries(
   destination: string,
 ): Promise<BuildManifest["entries"] | undefined> {
   try {
-    const raw: unknown = await Bun.file(
-      join(destination, "manifest.json"),
-    ).json();
+    const raw = await readJson(Bun.file(join(destination, "manifest.json")));
     return parseBuildManifest(raw).entries;
   } catch {
     return undefined;
@@ -717,7 +716,7 @@ async function isBuildOutput(directory: string) {
   if (!(await status(manifestPath))?.isFile()) return false;
   let manifest: unknown;
   try {
-    manifest = await Bun.file(manifestPath).json();
+    manifest = await readJson(Bun.file(manifestPath));
   } catch {
     return false;
   }
@@ -779,7 +778,7 @@ async function readLockOwner(
 ): Promise<LockOwner | undefined> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const raw: unknown = await Bun.file(ownerPath).json();
+      const raw = await readJson(Bun.file(ownerPath));
       const owner = readRecord(raw, "lock owner");
       const pid = readCount(owner.pid, "pid");
       if (pid === 0) return undefined;
@@ -1105,7 +1104,10 @@ export async function compileWorkspace(
           previousEntries,
         );
         reports.set(id, fragment.report);
-        const entry = entries.get(id)!;
+        const entry = entries.get(id);
+        if (entry === undefined) {
+          throw new FilterBuildError("MISSING_INCLUDE", `Missing entry: ${id}`);
+        }
         compiledEntries.set(id, {
           ...entry,
           ruleCount: fragment.report.ruleCount,
@@ -1120,7 +1122,11 @@ export async function compileWorkspace(
         }
       }
     }
-    assertLint([...relevant].map((id) => reports.get(id)!));
+    const relevantReports = [...relevant].flatMap((id) => {
+      const report = reports.get(id);
+      return report === undefined ? [] : [report];
+    });
+    assertLint(relevantReports);
     const bundles = new Map<BundleName, ManifestBundle>();
     // EasyList uses the same interval. uBlock Origin downloads a list again after this time.
     const expires = "4 days";
@@ -1153,10 +1159,18 @@ export async function compileWorkspace(
         `! Homepage: ${options.homepageUrl}`,
         `! Included: ${ids.join(", ")}`,
       ].join("\n");
-      const content = composeFragments(
-        ids,
-        (id) => files.get(entries.get(id)!.fragmentPath)!,
-      );
+      const content = composeFragments(ids, (id) => {
+        const entry = entries.get(id);
+        const fragment =
+          entry === undefined ? undefined : files.get(entry.fragmentPath);
+        if (fragment === undefined) {
+          throw new FilterBuildError(
+            "MISSING_INCLUDE",
+            `Missing fragment: ${id}`,
+          );
+        }
+        return fragment;
+      });
       files.set(bundlePath, `${header}\n\n${content}`);
       bundles.set(bundle.name, {
         name: bundle.name,
@@ -1214,10 +1228,13 @@ export async function compileWorkspace(
       hooks,
     );
     if (cacheEnabled) {
+      if (shared === undefined || options.cacheKey === undefined) {
+        throw new Error("Incremental cache state is incomplete");
+      }
       await writeCache(root, cachePath, {
         version: 1,
-        shared: shared!,
-        key: options.cacheKey!,
+        shared,
+        key: options.cacheKey,
         variants: cacheVariants,
       });
     }

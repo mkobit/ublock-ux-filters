@@ -8,6 +8,7 @@ import {
   EMPTY_BUNDLE,
   parseBuildManifest,
   parseBundleSelection,
+  parseJson,
   stripFragmentHeaders,
 } from "../../schema/src/index.ts";
 import { readNames, selectAddressFilters } from "./address.ts";
@@ -88,7 +89,7 @@ async function readManifest(
 ): Promise<BuildManifest> {
   const text = await readAsset(requestUrl, "manifest.json", assets);
   if (text === null) throw new Error("Missing manifest.json");
-  const raw: unknown = JSON.parse(text);
+  const raw = parseJson(text);
   return parseBuildManifest(raw);
 }
 

@@ -1,0 +1,10 @@
+engine biome(1.0)
+language js(typescript)
+
+or {
+  TsAsExpression() as $assertion,
+  TsTypeAssertionExpression() as $assertion
+} where {
+  not { $assertion <: r"(?s).*\bas\s+const$" },
+  register_diagnostic(span=$assertion, message="Type assertions are not allowed. Parse unknown data with a runtime check.")
+}

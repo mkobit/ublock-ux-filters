@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   parseHost,
   parseHttpsUrl,
+  parseJson,
   parsePreviewLabel,
   parseVariantName,
 } from "@ubdf/schema";
@@ -115,10 +116,8 @@ describe("report", () => {
     expect(existsSync(reportJsonPath)).toBe(true);
     expect(existsSync(indexHtmlPath)).toBe(true);
 
-    const parsed = JSON.parse(
-      readFileSync(reportJsonPath, "utf8"),
-    ) as VisualReport;
-    expect(parsed).toEqual(JSON.parse(JSON.stringify(sampleReport)));
+    const parsed = parseJson(readFileSync(reportJsonPath, "utf8"));
+    expect(parsed).toEqual(parseJson(JSON.stringify(sampleReport)));
 
     const html = readFileSync(indexHtmlPath, "utf8");
     expect(html).toContain("<!doctype html>");

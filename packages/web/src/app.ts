@@ -6,6 +6,7 @@ import {
   parseBaseUrl,
   parseBundleSelection,
   parseFilterId,
+  parseJson,
   parseTag,
 } from "../../schema/src/index.ts";
 import type { LoadedSelection } from "./address.ts";
@@ -24,7 +25,7 @@ function byId<T extends HTMLElement>(id: string, type: { new (): T }): T {
   return element;
 }
 
-const rawCatalog: unknown = JSON.parse(
+const rawCatalog = parseJson(
   byId("catalog-data", window.HTMLElement).textContent ?? "",
 );
 const catalog = parsePageCatalog(rawCatalog);

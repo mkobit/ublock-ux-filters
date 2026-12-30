@@ -29,7 +29,9 @@ export * from "./domain.ts";
 export * from "./manifest.ts";
 export {
   invalid,
+  parseJson,
   readCount,
+  readJson,
   readList,
   readMap,
   readParsed,

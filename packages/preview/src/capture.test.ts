@@ -58,10 +58,10 @@ async function capturePage(
     },
     getTitle: async () => "Example",
     getHttpStatus: async () => 200,
-    executeScript: (async (script: string) =>
+    executeScript: async (script: string) =>
       script.includes("js_challenge")
         ? (page.scriptChallenge ?? false)
-        : "Example content") as CaptureDriver["executeScript"],
+        : "Example content",
     waitForSelector: async (selector) => {
       currentUrl = page.urlAfterWait ?? currentUrl;
       if (page.selectorAppears === false) {

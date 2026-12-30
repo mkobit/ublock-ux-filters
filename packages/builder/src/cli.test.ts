@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseJson, readRecord } from "@ubdf/schema";
 
 const rootDir = fileURLToPath(new URL("../../../", import.meta.url));
 const cliEntry = fileURLToPath(new URL("./index.ts", import.meta.url));
@@ -125,7 +126,9 @@ test.each([
 
         const manifestA = await Bun.file(join(outDirA, "manifest.json")).text();
         const manifestB = await Bun.file(join(outDirB, "manifest.json")).text();
-        expect(JSON.parse(manifestA).generatedAt).toBe(expectedIso);
+        expect(readRecord(parseJson(manifestA), "manifest").generatedAt).toBe(
+          expectedIso,
+        );
         expect(manifestA).toBe(manifestB);
       }, rootDir);
     }, rootDir);

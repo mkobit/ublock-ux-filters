@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import {
   type HttpsUrl,
   parseHttpsUrl,
+  parseJson,
   parseSha256,
   type Sha256,
 } from "@ubdf/schema";
@@ -85,7 +86,7 @@ export function parseBrowserManifest(value: unknown): BrowserManifest {
 }
 
 export function loadBrowserManifest(): BrowserManifest {
-  const value: unknown = JSON.parse(readFileSync(DEFAULT_MANIFEST_URL, "utf8"));
+  const value = parseJson(readFileSync(DEFAULT_MANIFEST_URL, "utf8"));
   return parseBrowserManifest(value);
 }
 

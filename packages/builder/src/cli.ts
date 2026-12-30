@@ -1,6 +1,12 @@
 import { fileURLToPath } from "node:url";
 import type { Host } from "@ubdf/schema";
-import { parseGitSha, parseHost, parseHttpsUrl } from "@ubdf/schema";
+import {
+  parseGitSha,
+  parseHost,
+  parseHttpsUrl,
+  readJson,
+  readRecord,
+} from "@ubdf/schema";
 import type { FilterParserAdapter } from "./compiler.ts";
 import { compileWorkspace, lintWorkspace } from "./compiler.ts";
 
@@ -12,6 +18,7 @@ const usage =
 const maxEpochSeconds = 8_640_000_000_000;
 const homepage = parseHttpsUrl(homepageUrl);
 if (homepage === null) throw new Error("Invalid project homepage URL");
+const homepageText = homepage.text;
 
 type CliCommand =
   | { kind: "lint"; host?: Host }
@@ -23,7 +30,8 @@ function parseCommand(args: string[]): CliCommand {
   const options = new Map<string, string>();
   let incremental = false;
   for (let index = 1; index < args.length; ) {
-    const option = args[index]!;
+    const option = args[index];
+    if (option === undefined) throw new Error(usage);
     if (command === "build" && option === "--incremental") {
       if (incremental) throw new Error(usage);
       incremental = true;
@@ -77,7 +85,7 @@ async function readAglintCacheKey(): Promise<string> {
     "../node_modules/@adguard/aglint/package.json",
     import.meta.url,
   );
-  const pkg = (await Bun.file(pkgPath).json()) as { version?: unknown };
+  const pkg = readRecord(await readJson(Bun.file(pkgPath)), "aglint package");
   if (typeof pkg.version !== "string" || pkg.version.trim() === "") {
     throw new Error(
       `Could not determine installed @adguard/aglint version from ${fileURLToPath(pkgPath)}`,
@@ -118,7 +126,7 @@ export async function runCli(args: string[], adapter: FilterParserAdapter) {
       rootDir,
       outDir,
       gitSha,
-      homepageUrl: homepage!.text,
+      homepageUrl: homepageText,
       ...(command.incremental
         ? { incremental: true, cacheKey: await readAglintCacheKey() }
         : {}),

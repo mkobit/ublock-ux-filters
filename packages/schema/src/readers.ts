@@ -2,6 +2,18 @@ export function invalid(field: string, expected: string): never {
   throw new TypeError(`${field} must be ${expected}`);
 }
 
+/** Parse JSON once at the boundary. Callers must validate the unknown value. */
+export function parseJson(text: string): unknown {
+  const value: unknown = JSON.parse(text);
+  return value;
+}
+
+export async function readJson(source: {
+  text(): Promise<string>;
+}): Promise<unknown> {
+  return parseJson(await source.text());
+}
+
 export function readRecord(
   value: unknown,
   field: string,
@@ -13,7 +25,9 @@ export function readRecord(
   if (prototype !== Object.prototype && prototype !== null) {
     return invalid(field, "a table");
   }
-  return value as Record<string, unknown>;
+  const record: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(value)) record[key] = Reflect.get(value, key);
+  return record;
 }
 
 export function readText(value: unknown, field: string): string {

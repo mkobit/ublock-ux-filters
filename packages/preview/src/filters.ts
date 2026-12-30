@@ -13,6 +13,7 @@ import {
   filterIdParts,
   parseBuildManifest,
   parseFilterId,
+  parseJson,
 } from "@ubdf/schema";
 import { createLocalWebHandler } from "../../web/src/index.ts";
 
@@ -44,7 +45,7 @@ function readCompiledManifest(distDir: string): BuildManifest | undefined {
   if (!existsSync(manifestPath)) {
     return undefined;
   }
-  const raw: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const raw = parseJson(readFileSync(manifestPath, "utf8"));
   return parseBuildManifest(raw);
 }
 

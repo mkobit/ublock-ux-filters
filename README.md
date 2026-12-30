@@ -4,32 +4,54 @@
 [![CalVer](https://img.shields.io/badge/CalVer-YEAR.DATE.SEQUENCE-blue)](#release-versions)
 
 This project builds plain-text uBlock Origin lists that change how websites look and behave.
-The current filters cover three sites:
+The current filters cover four sites:
 
+- [`filters/costco.com/`](filters/costco.com/) applies a GitHub Dark theme to `www.costco.com` (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/ebay.com/`](filters/ebay.com/) applies a GitHub Dark theme to eBay (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/news.ycombinator.com/`](filters/news.ycombinator.com/) applies a GitHub Dark theme to Hacker News and Algolia Search (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/reddit.com/`](filters/reddit.com/) removes unauthenticated login modals and sign-in overlays on Reddit (`no-login-modals`, tags `ux`, `anti-nag`, `login-wall`).
 
 The compiler generates two subscription sets:
 
-- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one (`ebay.com`, `news.ycombinator.com`, and `reddit.com`).
-- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode` (`ebay.com` and `news.ycombinator.com`).
+- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one (`costco.com`, `ebay.com`, `news.ycombinator.com`, and `reddit.com`).
+- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode` (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 
-Both sets include the two dark-mode variants (`ebay.com` and `news.ycombinator.com`).
+Both sets include the three dark-mode variants (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 `all-defaults` also includes `reddit.com::no-login-modals`.
 
 ## Use the lists in uBlock Origin
 
-Primary serving uses Cloudflare Workers Static Assets (built into `dist-web/` and configured in [`wrangler.jsonc`](wrangler.jsonc)).
-Live Cloudflare catalog URLs will be linked here after deployment completes.
-Public GitHub Releases remain paused during bootstrap.
+Copy one of these URLs, or browse the [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/).
+
+- All default filters:
+
+  ```text
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/sets/all-defaults.txt
+  ```
+
+- Dark themes only:
+
+  ```text
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/sets/dark-mode.txt
+  ```
+
+- Only the filters that you name in the `include` query parameter, separated by commas:
+
+  ```text
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/custom.txt?include=ebay.com::dark-mode-github-dark,reddit.com::no-login-modals
+  ```
+
+  Use the full `<host>::<variant>` name. The web catalog can build this URL for you.
+
+Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
+Public GitHub Releases remain paused.
 
 ### Install a list
 
 1. Open the uBlock Origin dashboard.
 2. Select the **Filter lists** tab.
 3. Expand **Custom** and select **Import...**.
-4. Paste the subscription URL for the set you want (for example, `all-defaults.txt` or `dark-mode.txt`), or click a **Subscribe** link in the web catalog.
+4. Paste one of the URLs above, or click a **Subscribe** link in the web catalog.
 5. Select **Apply changes**.
 
 ### Confirm visually

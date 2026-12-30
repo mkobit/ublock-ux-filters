@@ -11,6 +11,9 @@
         "wrangler": "4.176.0",
       },
     },
+    "filters/costco.com": {
+      "name": "@ublock-ux-filters/costco.com",
+    },
     "filters/ebay.com": {
       "name": "@ublock-ux-filters/ebay.com",
     },
@@ -340,6 +343,8 @@
     "@ubdf/schema": ["@ubdf/schema@workspace:packages/schema"],
 
     "@ubdf/web": ["@ubdf/web@workspace:packages/web"],
+
+    "@ublock-ux-filters/costco.com": ["@ublock-ux-filters/costco.com@workspace:filters/costco.com"],
 
     "@ublock-ux-filters/ebay.com": ["@ublock-ux-filters/ebay.com@workspace:filters/ebay.com"],
 

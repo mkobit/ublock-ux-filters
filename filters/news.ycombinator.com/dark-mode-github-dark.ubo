@@ -14,12 +14,12 @@ hn.algolia.com##html:style(color-scheme: dark !important;)
 ! Canvas & main container
 news.ycombinator.com##body:style(background-color: #0d1117 !important; color: #c9d1d9 !important;)
 news.ycombinator.com###hnmain:style(background-color: #0d1117 !important; border: 1px solid #30363d !important;)
-news.ycombinator.com###hnmain > tbody > tr:first-child:style(background-color: #161b22 !important;)
+news.ycombinator.com###hnmain > tbody > tr:first-child:style(background-color: #1f3a5f !important;)
 
 ! Header bar
-news.ycombinator.com##tr[style*="#ff6600"]:style(background-color: #161b22 !important;)
-news.ycombinator.com##td[bgcolor="#ff6600"]:style(background-color: #161b22 !important;)
-news.ycombinator.com##td[style*="#ff6600"]:style(background-color: #161b22 !important;)
+news.ycombinator.com##tr[style*="#ff6600"]:style(background-color: #1f3a5f !important;)
+news.ycombinator.com##td[bgcolor="#ff6600"]:style(background-color: #1f3a5f !important;)
+news.ycombinator.com##td[style*="#ff6600"]:style(background-color: #1f3a5f !important;)
 news.ycombinator.com##.pagetop:style(color: #8b949e !important; font-weight: bold !important;)
 news.ycombinator.com##.pagetop a:style(color: #c9d1d9 !important; text-decoration: none !important;)
 news.ycombinator.com##.hnname a:style(color: #d18616 !important;)

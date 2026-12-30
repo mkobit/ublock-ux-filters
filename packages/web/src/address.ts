@@ -1,4 +1,5 @@
 import type {
+  BaseUrl,
   BundleName,
   BundleSelection,
   FilterId,
@@ -121,7 +122,7 @@ export function toQuery(names: Pick<AddressNames, "include" | "exclude">) {
   ].join("&");
 }
 
-export function buildAddress(baseUrl: string, names: AddressNames): string {
+export function buildAddress(baseUrl: BaseUrl, names: AddressNames): string {
   const query = toQuery(names);
   return new URL(
     `bundles/${names.bundle}${query ? `?${query}` : ""}`,

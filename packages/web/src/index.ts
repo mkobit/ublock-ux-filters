@@ -8,6 +8,7 @@ import {
   rm,
 } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import type { Host } from "../../schema/src/index.ts";
 import { parseBuildManifest } from "../../schema/src/index.ts";
 import type { BuildManifest, VariantCatalogItem } from "./render.ts";
 import {
@@ -65,7 +66,7 @@ async function readManifest(distDir: string): Promise<BuildManifest> {
 
 async function listHostAssets(
   filtersDir: string,
-  host: string,
+  host: Host,
 ): Promise<string[]> {
   const assetsDir = join(filtersDir, host, "assets");
   const info = await pathStatus(assetsDir);
@@ -308,12 +309,10 @@ export async function runCli(
         "Missing base URL. Pass --base-url <url> or set WEB_BASE_URL.",
       );
     }
-    const baseUrl = normalizeBaseUrl(rawBaseUrl);
-
     await buildWebCatalog({
       distDir,
       outDir,
-      baseUrl,
+      baseUrl: rawBaseUrl,
     });
     return;
   }

@@ -1,4 +1,9 @@
-import type { BuildManifest, FilterId, Host } from "../../schema/src/index.ts";
+import type {
+  BuildManifest,
+  BundleSelection,
+  FilterId,
+  Host,
+} from "../../schema/src/index.ts";
 import {
   EMPTY_BUNDLE,
   parseBuildManifest,
@@ -64,7 +69,7 @@ async function listResponse(request: Request, body: string): Promise<Response> {
 }
 
 async function readAsset(
-  requestUrl: string,
+  requestUrl: URL,
   path: string,
   assets: AssetsBinding,
 ): Promise<string | null> {
@@ -78,7 +83,7 @@ async function readAsset(
 }
 
 async function readManifest(
-  requestUrl: string,
+  requestUrl: URL,
   assets: AssetsBinding,
 ): Promise<BuildManifest> {
   const text = await readAsset(requestUrl, "manifest.json", assets);
@@ -105,7 +110,7 @@ function withDependencies(
 }
 
 async function composeBundle(
-  name: string,
+  selection: BundleSelection | null,
   url: URL,
   request: Request,
   env: WorkerEnv,
@@ -118,12 +123,11 @@ async function composeBundle(
 
   let manifest: BuildManifest;
   try {
-    manifest = await readManifest(url.href, env.ASSETS);
+    manifest = await readManifest(url, env.ASSETS);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return textResponse(`Failed to load filter manifest. ${detail}\n`, 500);
   }
-  const selection = parseBundleSelection(name);
   const bundle =
     selection === null || selection === EMPTY_BUNDLE
       ? undefined
@@ -135,9 +139,9 @@ async function composeBundle(
 
   // Without a query, serve the same bytes as the release file.
   if (bundle && include.length + exclude.length === 0) {
-    const text = await readAsset(url.href, bundle.path, env.ASSETS);
+    const text = await readAsset(url, bundle.path, env.ASSETS);
     return text === null
-      ? textResponse(`Failed to load bundle ${name}.\n`, 500)
+      ? textResponse(`Failed to load bundle ${selection}.\n`, 500)
       : listResponse(request, text);
   }
 
@@ -176,7 +180,7 @@ async function composeBundle(
   const fragments = await Promise.all(
     selected.map((id) =>
       readAsset(
-        url.href,
+        url,
         manifest.entries.get(id)?.fragmentPath ?? "missing",
         env.ASSETS,
       ),
@@ -188,7 +192,7 @@ async function composeBundle(
   }
 
   const header = [
-    `! Title: ${name} (custom)`,
+    `! Title: ${selection} (custom)`,
     `! Expires: ${manifest.expires}`,
     `! Version: ${manifest.version}`,
     `! Homepage: ${REPOSITORY_URL}`,
@@ -217,7 +221,12 @@ async function handleRequest(
     return textResponse("Method Not Allowed.\n", 405, { Allow: "GET, HEAD" });
   }
   const name = url.pathname.slice(BUNDLE_ROOT.length);
-  const response = await composeBundle(name, url, request, env);
+  const response = await composeBundle(
+    parseBundleSelection(name),
+    url,
+    request,
+    env,
+  );
   return request.method === "HEAD"
     ? new Response(null, { status: response.status, headers: response.headers })
     : response;

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import {
   filterIdParts,
+  parseBaseUrl,
   parseBuildManifest,
   parseBundleSelection,
   parseFilterId,
@@ -18,6 +19,8 @@ import type { VariantCatalogItem } from "./render.ts";
 import { renderAppJs, renderHtml } from "./render.ts";
 
 const BASE = "https://lists.example.test/";
+const baseUrl = parseBaseUrl(BASE);
+if (baseUrl === null) throw new Error("Invalid test base URL");
 const defaults: Record<string, string> = {
   "alpha.com": "alpha.com/dark",
   "beta.com": "beta.com/quiet",
@@ -74,7 +77,7 @@ describe("list addresses", () => {
       for (const chosen of subsets) {
         const url = new URL(
           buildAddress(
-            BASE,
+            baseUrl,
             namesFor(catalog, fixtureBundle(bundle), chosen.map(fixtureId)),
           ),
         );
@@ -98,7 +101,7 @@ describe("list addresses", () => {
   test("an address uses a site name when it means the same", () => {
     const address = (bundle: string, chosen: string[]) =>
       buildAddress(
-        BASE,
+        baseUrl,
         namesFor(catalog, fixtureBundle(bundle), chosen.map(fixtureId)),
       );
     expect(address("none", ["beta.com/quiet", "alpha.com/light"])).toBe(
@@ -206,7 +209,7 @@ describe("page", () => {
         assets: [],
       }),
     );
-    html = renderHtml({ manifest, variants, baseUrl: BASE });
+    html = renderHtml({ manifest, variants, baseUrl });
     script = await renderAppJs();
   });
 

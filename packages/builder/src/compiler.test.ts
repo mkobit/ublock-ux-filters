@@ -3,7 +3,12 @@ import { lstat, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseBuildManifest } from "@ubdf/schema";
+import {
+  parseBuildManifest,
+  parseGitSha,
+  parseHost,
+  parseHttpsUrl,
+} from "@ubdf/schema";
 import type { FilterParserAdapter, LintOptions } from "./compiler.ts";
 import { compileWorkspace, lintWorkspace } from "./compiler.ts";
 import { aglintAdapter } from "./parser-adapter.ts";
@@ -19,6 +24,24 @@ const adapter: FilterParserAdapter = {
     };
   },
 };
+
+function gitSha(value: string) {
+  const parsed = parseGitSha(value);
+  if (parsed === null) throw new Error(`Invalid test SHA: ${value}`);
+  return parsed;
+}
+
+function homepageUrl(value: string) {
+  const parsed = parseHttpsUrl(value);
+  if (parsed === null) throw new Error(`Invalid test URL: ${value}`);
+  return parsed.text;
+}
+
+function host(value: string) {
+  const parsed = parseHost(value);
+  if (parsed === null) throw new Error(`Invalid test host: ${value}`);
+  return parsed;
+}
 
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "ubouf-builder-"));
@@ -73,7 +96,12 @@ ${extra}
 
 function build(rootDir: string, outDir = "dist") {
   return compileWorkspace(
-    { rootDir, outDir, gitSha: "demo", homepageUrl: "https://example.org" },
+    {
+      rootDir,
+      outDir,
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
+    },
     adapter,
   );
 }
@@ -106,8 +134,8 @@ test("Reuses validated variants and preserves full-build artifacts after source 
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-adapter-v1",
@@ -163,8 +191,8 @@ test("Rebuilds graph and bundles, removes stale artifacts, and invalidates share
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-adapter-v1",
@@ -233,8 +261,8 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-adapter-v1",
@@ -268,7 +296,7 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     await writeHost(root, "b.example");
     await writeHost(
       root,
-      "a.example",
+      host("a.example"),
       'includes = ["b.example/dark"]\n[aliases]\nold = "dark"',
     );
     await writeBundle(root, "all", "all-defaults");
@@ -403,18 +431,18 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
       {
         rootDir,
         outDir: "dist",
-        gitSha: "demo",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef0"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       adapter,
-      "a.example",
+      host("a.example"),
     );
     expect<readonly string[]>([...manifest.entries.keys()]).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);
     expect<readonly string[]>([...manifest.hosts.keys()]).toEqual([
-      "a.example",
+      host("a.example"),
       "b.example",
     ]);
     expect(manifest.bundles.size).toBe(0);
@@ -457,11 +485,11 @@ tags = []
       {
         rootDir,
         outDir: "dist",
-        gitSha: "demo",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef0"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       adapter,
-      "a.example",
+      host("a.example"),
     );
 
     expect<readonly string[]>([...manifest.entries.keys()]).toEqual([
@@ -510,11 +538,11 @@ test.each([
         {
           rootDir,
           outDir: "dist",
-          gitSha: "demo",
-          homepageUrl: "https://example.org",
+          gitSha: gitSha("abcdef0"),
+          homepageUrl: homepageUrl("https://example.org"),
         },
         adapter,
-        "a.example",
+        host("a.example"),
       ),
     ).rejects.toThrow(/regular file/i);
   });
@@ -572,8 +600,8 @@ test("Recovers the last valid output after an interruption between renames and p
       {
         rootDir: root,
         outDir: "dist",
-        gitSha: "v1",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef1"),
+        homepageUrl: homepageUrl("https://example.org"),
         generatedAt: "2020-01-01T00:00:00.000Z",
       },
       adapter,
@@ -594,7 +622,7 @@ test("Recovers the last valid output after an interruption between renames and p
         },
       };
       await compileWorkspace(
-        { rootDir: ${JSON.stringify(root)}, outDir: "dist", gitSha: "v2", homepageUrl: "https://example.org" },
+        { rootDir: ${JSON.stringify(root)}, outDir: "dist", gitSha: "abcdef2", homepageUrl: "https://example.org" },
         adapter,
         undefined,
         { beforeOutputSwap: () => { process.exit(1); } },
@@ -622,7 +650,7 @@ test("Recovers the last valid output after an interruption between renames and p
     await expect(build(root)).rejects.toMatchObject({ code: "LINT_FAILED" });
     expect(
       (await Bun.file(join(root, "dist/manifest.json")).json()).version,
-    ).toBe("v1");
+    ).toBe("abcdef1");
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
@@ -639,12 +667,12 @@ test("Recovers the last valid output after an interruption between renames and p
       {
         rootDir: root,
         outDir: "dist",
-        gitSha: "v2",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef2"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       adapter,
     );
-    expect(manifest.version).toBe("v2");
+    expect<string>(manifest.version).toBe("abcdef2");
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: white;)\n");
@@ -683,8 +711,8 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
       {
         rootDir: root,
         outDir: "dist",
-        gitSha: "first",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef1"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       blockingAdapter,
     );
@@ -696,8 +724,8 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
         {
           rootDir: root,
           outDir: "dist",
-          gitSha: "second",
-          homepageUrl: "https://example.org",
+          gitSha: gitSha("abcdef2"),
+          homepageUrl: homepageUrl("https://example.org"),
         },
         adapter,
       );
@@ -713,10 +741,10 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
 
     releaseFirst();
     const manifest = await firstBuild;
-    expect(manifest.version).toBe("first");
+    expect<string>(manifest.version).toBe("abcdef1");
     expect(
       (await Bun.file(join(root, "dist/manifest.json")).json()).version,
-    ).toBe("first");
+    ).toBe("abcdef1");
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
@@ -893,8 +921,8 @@ tags = ["dark-mode"]
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-aglint-v1",

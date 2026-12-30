@@ -1,4 +1,5 @@
 import type {
+  BuildVersion,
   BundleName,
   FilterId,
   Host,
@@ -9,6 +10,7 @@ import type {
 import {
   filterId,
   filterIdParts,
+  parseBuildVersion,
   parseBundleName,
   parseFilterId,
   parseHost,
@@ -52,7 +54,7 @@ export interface ManifestEntry {
 }
 
 export interface BuildManifest {
-  version: string;
+  version: BuildVersion;
   generatedAt: string;
   expires: string;
   hosts: ReadonlyMap<Host, ManifestHost>;
@@ -186,10 +188,10 @@ function checkManifestReferences({
 export function parseBuildManifest(value: unknown): BuildManifest {
   const raw = readRecord(value, "manifest");
   const version = readText(raw.version, "version");
-  if (!/^[a-z0-9][a-z0-9.-]*$/.test(version))
-    return invalid("version", "a build version");
+  const parsedVersion = parseBuildVersion(version);
+  if (parsedVersion === null) return invalid("version", "a build version");
   const manifest: BuildManifest = {
-    version,
+    version: parsedVersion,
     generatedAt: readText(raw.generatedAt, "generatedAt"),
     expires: readText(raw.expires, "expires"),
     hosts: readMap(

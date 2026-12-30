@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
 import { compileWorkspace } from "@ubdf/builder/compiler";
-import { parseHostMeta } from "@ubdf/schema";
+import { parseGitSha, parseHostMeta, parseHttpsUrl } from "@ubdf/schema";
 import { createLocalWebHandler } from "../../web/src/index.ts";
 import { CANARY_RULE } from "./canary.ts";
 import type { CaptureDependencies, PreviewDependencies } from "./cli.ts";
@@ -26,6 +26,16 @@ import {
 } from "./cli.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
 import { CaptureFailureError } from "./webdriver.ts";
+
+const { fixtureHeadSha, fixtureBaseSha, fixtureHomepage } = (() => {
+  const fixtureHeadSha = parseGitSha("1234abc");
+  const fixtureBaseSha = parseGitSha("1234def");
+  const fixtureHomepage = parseHttpsUrl("https://example.org");
+  if (!fixtureHeadSha || !fixtureBaseSha || !fixtureHomepage) {
+    throw new Error("Invalid compiler fixture");
+  }
+  return { fixtureHeadSha, fixtureBaseSha, fixtureHomepage };
+})();
 
 const tempDirs: string[] = [];
 
@@ -788,8 +798,8 @@ include = ["app.example/dark"]
             {
               rootDir: dir,
               outDir: "dist",
-              gitSha: "test-sha",
-              homepageUrl: "https://example.org",
+              gitSha: fixtureHeadSha,
+              homepageUrl: fixtureHomepage.text,
             },
             testAdapter,
           );
@@ -871,8 +881,8 @@ include = ["app.example/dark"]
           {
             rootDir: dir,
             outDir: "dist",
-            gitSha: "test-sha",
-            homepageUrl: "https://example.org",
+            gitSha: fixtureHeadSha,
+            homepageUrl: fixtureHomepage.text,
           },
           testAdapter,
         );
@@ -941,8 +951,8 @@ include = ["app.example/dark"]
       {
         rootDir: headRoot,
         outDir: "dist",
-        gitSha: "head",
-        homepageUrl: "https://example.org",
+        gitSha: fixtureHeadSha,
+        homepageUrl: fixtureHomepage.text,
       },
       testAdapter,
     );
@@ -950,8 +960,8 @@ include = ["app.example/dark"]
       {
         rootDir: baseRoot,
         outDir: "dist",
-        gitSha: "base",
-        homepageUrl: "https://example.org",
+        gitSha: fixtureBaseSha,
+        homepageUrl: fixtureHomepage.text,
       },
       testAdapter,
     );

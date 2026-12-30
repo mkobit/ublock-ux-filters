@@ -4,6 +4,7 @@ import type {
   FilterName,
   Host,
   HttpsUrl,
+  PreviewLabel,
   Tag,
   VariantName,
 } from "./domain.ts";
@@ -18,9 +19,9 @@ import {
   parseFilterName,
   parseHost,
   parseHttpsUrl,
+  parsePreviewLabel,
   parseTag,
   parseVariantName,
-  slug,
 } from "./domain.ts";
 import { invalid, readList, readRecord, readText } from "./readers.ts";
 
@@ -45,7 +46,7 @@ export interface VariantMeta {
 
 export interface PreviewTargetMeta {
   url: HttpsUrl;
-  label: string;
+  label: PreviewLabel;
   ci?: boolean;
   wait_for?: string;
 }
@@ -264,8 +265,8 @@ function readPreviewTarget(
     );
   }
 
-  const label = readText(raw.label, `${field}.label`);
-  if (!slug.test(label)) {
+  const label = parsePreviewLabel(readText(raw.label, `${field}.label`));
+  if (label === null) {
     return invalid(`${field}.label`, "a lowercase slug identifier");
   }
   if (seenLabels.has(label)) {

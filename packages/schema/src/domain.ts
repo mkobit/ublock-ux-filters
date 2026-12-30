@@ -6,8 +6,12 @@ export type VariantName = Brand<"VariantName">;
 export type FilterId = Brand<"FilterId">;
 export type BundleName = Brand<"BundleName">;
 export type Tag = Brand<"Tag">;
+export type PreviewLabel = Brand<"PreviewLabel">;
 export type HttpsUrl = Brand<"HttpsUrl">;
+export type BaseUrl = URL & { readonly [domain]: "BaseUrl" };
 export type GitSha = Brand<"GitSha">;
+export type BuildVersion = Brand<"BuildVersion">;
+export type GitRef = Brand<"GitRef">;
 export type Sha256 = Brand<"Sha256">;
 
 export const EMPTY_BUNDLE = "none";
@@ -41,6 +45,10 @@ export function parseBundleName(text: string): BundleName | null {
 
 export function parseTag(text: string): Tag | null {
   return slug.test(text) ? (text as Tag) : null;
+}
+
+export function parsePreviewLabel(text: string): PreviewLabel | null {
+  return slug.test(text) ? (text as PreviewLabel) : null;
 }
 
 export function filterId(host: Host, variant: VariantName): FilterId {
@@ -97,8 +105,35 @@ export function parseHttpsUrl(
   return url?.protocol === "https:" ? { text: text as HttpsUrl, url } : null;
 }
 
+/** Parses an HTTP(S) base address once, with a trailing slash for URL resolution. */
+export function parseBaseUrl(text: string): BaseUrl | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed.endsWith("/") ? trimmed : `${trimmed}/`);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url as BaseUrl;
+  } catch {
+    return null;
+  }
+}
+
+/** Accepts git revisions while preventing option injection and control characters. */
+export function parseGitRef(text: string): GitRef | null {
+  return text.trim() !== "" &&
+    !text.startsWith("-") &&
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Git arguments must exclude ASCII control characters.
+    !/[\x00-\x1f\x7f]/.test(text)
+    ? (text as GitRef)
+    : null;
+}
+
 export function parseGitSha(text: string): GitSha | null {
-  return /^[0-9a-f]{7,40}$/i.test(text) ? (text as GitSha) : null;
+  return /^[0-9a-f]{4,40}$/i.test(text) ? (text as GitSha) : null;
+}
+
+export function parseBuildVersion(text: string): BuildVersion | null {
+  return /^[a-z0-9][a-z0-9.-]*$/.test(text) ? (text as BuildVersion) : null;
 }
 
 export function parseSha256(text: string): Sha256 | null {

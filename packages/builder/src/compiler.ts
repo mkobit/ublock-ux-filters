@@ -23,8 +23,10 @@ import type {
   BundleMeta,
   BundleName,
   FilterId,
+  GitSha,
   Host,
   HostMeta,
+  HttpsUrl,
   ManifestBundle,
   ManifestEntry,
   ManifestHost,
@@ -37,9 +39,9 @@ import {
   formatFilterName,
   invalid,
   parseBuildManifest,
+  parseBuildVersion,
   parseBundleMeta,
   parseFilterId,
-  parseHost,
   parseHostMeta,
   parseSha256,
   readCount,
@@ -75,8 +77,8 @@ export interface FilterParserAdapter {
 export interface CompileOptions {
   rootDir: string;
   outDir: string;
-  gitSha: string;
-  homepageUrl: string;
+  gitSha: GitSha | "dev";
+  homepageUrl: HttpsUrl;
   generatedAt?: string;
   incremental?: boolean;
   cacheKey?: string;
@@ -399,7 +401,7 @@ export async function lintHostPackage(
   return fragments.map(({ report }) => report);
 }
 
-async function readHostMetas(root: string, onlyHost?: string) {
+async function readHostMetas(root: string, onlyHost?: Host) {
   const directory = join(root, "filters");
   const hosts: Array<{ hostDir: string; meta: HostMeta }> = [];
   for (const name of await list(root, directory)) {
@@ -482,13 +484,10 @@ async function validateHostPackageFiles(
 export async function lintWorkspace(
   rootDir: string,
   adapter: FilterParserAdapter,
-  onlyHost?: string,
+  onlyHost?: Host,
 ) {
   const root = await realpath(rootDir);
   if (onlyHost !== undefined) {
-    if (parseHost(onlyHost) === null) {
-      throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
-    }
   }
 
   const packages = await readHostMetas(root);
@@ -935,7 +934,7 @@ async function withOutputLock<T>(
 async function validateOutputPath(
   root: string,
   destination: string,
-  host?: string,
+  host?: Host,
 ) {
   if (!childPath(root, destination)) {
     throw new Error(`Output must be inside the workspace: ${destination}`);
@@ -1027,14 +1026,11 @@ async function writeArtifacts(
 export async function compileWorkspace(
   options: CompileOptions,
   adapter: FilterParserAdapter,
-  onlyHost?: string,
+  onlyHost?: Host,
   hooks?: CompileHooks,
 ) {
   const root = await realpath(options.rootDir);
   if (onlyHost !== undefined) {
-    if (parseHost(onlyHost) === null) {
-      throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
-    }
   }
   const destination = resolve(root, options.outDir);
   await validateOutputPath(root, destination, onlyHost);
@@ -1169,8 +1165,15 @@ export async function compileWorkspace(
         members,
       });
     }
+    const version = parseBuildVersion(options.gitSha);
+    if (version === null) {
+      throw new FilterBuildError(
+        "INVALID_META",
+        `Invalid build version: ${options.gitSha}`,
+      );
+    }
     const manifest: BuildManifest = {
-      version: options.gitSha,
+      version,
       generatedAt: options.generatedAt ?? new Date().toISOString(),
       expires,
       hosts: new Map<Host, ManifestHost>(

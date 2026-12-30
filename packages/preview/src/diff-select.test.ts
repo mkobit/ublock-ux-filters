@@ -4,12 +4,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
 import { compileWorkspace } from "@ubdf/builder/compiler";
+import { parseGitSha, parseHttpsUrl } from "@ubdf/schema";
 import type { DiffSelectDependencies } from "./diff-select.ts";
 import {
   classifyChangedPaths,
   isTargetEnabledForCi,
   selectCapturePlan,
 } from "./diff-select.ts";
+
+const { fixtureHeadSha, fixtureBaseSha, fixtureHomepage } = (() => {
+  const fixtureHeadSha = parseGitSha("1234abc");
+  const fixtureBaseSha = parseGitSha("1234def");
+  const fixtureHomepage = parseHttpsUrl("https://example.org");
+  if (!fixtureHeadSha || !fixtureBaseSha || !fixtureHomepage) {
+    throw new Error("Invalid compiler fixture");
+  }
+  return { fixtureHeadSha, fixtureBaseSha, fixtureHomepage };
+})();
 
 const tempDirs: string[] = [];
 
@@ -650,8 +661,8 @@ label = "home"
       {
         rootDir: headRoot,
         outDir: "dist",
-        gitSha: "head",
-        homepageUrl: "https://example.org",
+        gitSha: fixtureHeadSha,
+        homepageUrl: fixtureHomepage.text,
       },
       testAdapter,
     );
@@ -659,8 +670,8 @@ label = "home"
       {
         rootDir: baseRoot,
         outDir: "dist",
-        gitSha: "base",
-        homepageUrl: "https://example.org",
+        gitSha: fixtureBaseSha,
+        homepageUrl: fixtureHomepage.text,
       },
       testAdapter,
     );

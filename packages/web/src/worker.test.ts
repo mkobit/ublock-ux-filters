@@ -199,6 +199,43 @@ describe("worker", () => {
     expect(requests).toEqual([]);
   });
 
+  it("selects the default variant for a bare host", async () => {
+    const { env } = createEnv({
+      "/manifest.json": { body: JSON.stringify(createManifest()) },
+      "/fragments/example.com/minimal.txt": { body: "example.com##.banner\n" },
+      "/fragments/other.com/clean.txt": { body: "other.com##.sidebar\n" },
+    });
+
+    const response = await handleCustomListRequest(
+      new Request(
+        "https://filters.example/custom.txt?include=other.com,example.com,example.com/minimal",
+      ),
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toContain("! Includes: example.com/minimal, other.com/clean");
+    expect(body.match(/example\.com##\.banner/g)).toHaveLength(1);
+    expect(body).toContain("other.com##.sidebar");
+  });
+
+  it("returns 400 for a bare host that has no default variant", async () => {
+    const manifest = createManifest();
+    delete manifest.hosts["other.com"]?.defaultVariant;
+    const { env } = createEnv({
+      "/manifest.json": { body: JSON.stringify(manifest) },
+    });
+
+    const response = await handleCustomListRequest(
+      new Request("https://filters.example/custom.txt?include=other.com"),
+      env,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe("Unknown filter IDs: other.com\n");
+  });
+
   it("returns 400 listing unknown entry IDs", async () => {
     const manifest = createManifest();
     const { env } = createEnv({

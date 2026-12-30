@@ -46,10 +46,26 @@ function parseIncludeTokens(rawInclude: string | null): string[] {
   return tokens;
 }
 
+// A bare host selects the default variant of that host, as in `sets/*.toml`.
+function defaultEntryId(
+  host: string,
+  manifest: BuildManifest,
+): string | undefined {
+  const hosts: BuildManifest["hosts"] | undefined = manifest.hosts;
+  if (!hosts || !Object.hasOwn(hosts, host)) {
+    return undefined;
+  }
+  const defaultVariant = hosts[host]?.defaultVariant;
+  return Object.values(manifest.entries).find(
+    (entry) => entry.host === host && entry.variant === defaultVariant,
+  )?.id;
+}
+
 function resolveIncludeIds(
   tokens: readonly string[],
-  aliases: BuildManifest["aliases"] | undefined,
+  manifest: BuildManifest,
 ): string[] {
+  const aliases: BuildManifest["aliases"] | undefined = manifest.aliases;
   const hasAliases = typeof aliases === "object" && aliases !== null;
   const resolved = new Set<string>();
   for (const token of tokens) {
@@ -60,7 +76,7 @@ function resolveIncludeIds(
     ) {
       resolved.add(aliases[token]);
     } else {
-      resolved.add(token);
+      resolved.add(defaultEntryId(token, manifest) ?? token);
     }
   }
   return [...resolved].sort((left, right) => left.localeCompare(right));
@@ -146,7 +162,7 @@ export async function handleCustomListRequest(
     return textResponse("Failed to load filter manifest.\n", 500);
   }
 
-  const resolvedIds = resolveIncludeIds(rawTokens, manifest.aliases);
+  const resolvedIds = resolveIncludeIds(rawTokens, manifest);
 
   const unknownIds: string[] = [];
   const selectedEntries: ManifestEntry[] = [];

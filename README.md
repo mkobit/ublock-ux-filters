@@ -38,10 +38,10 @@ Copy one of these URLs, or browse the [web catalog](https://ublock-ux-filters.mk
 - Only the filters that you name in the `include` query parameter, separated by commas:
 
   ```text
-  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/custom.txt?include=ebay.com::dark-mode-github-dark,reddit.com::no-login-modals
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/custom.txt?include=ebay.com,reddit.com
   ```
 
-  Use the full `<host>::<variant>` name. The web catalog can build this URL for you.
+  A host alone selects its default filter. To select a different one, use `<host>::<variant>`. The web catalog can build this URL for you.
 
 Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
 Public GitHub Releases remain paused.

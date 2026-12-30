@@ -38,6 +38,23 @@ describe("webdriver error classification", () => {
     ).toBe("BOT_CHALLENGE");
   });
 
+  test("accepts a normal page that shows the reCAPTCHA notice", () => {
+    const notice = "This site is protected by reCAPTCHA.";
+    expect(
+      classifyNavigationFailure({
+        httpStatus: 200,
+        title: "Welcome to Costco Wholesale",
+        bodyText: `Sign up for emails. ${notice}`,
+      }),
+    ).toBeNull();
+    expect(
+      classifyNavigationFailure({
+        httpStatus: 200,
+        bodyText: `Verify you are human. ${notice}`,
+      })?.kind,
+    ).toBe("BOT_CHALLENGE");
+  });
+
   test("classifies other 4xx/5xx statuses as HTTP_ERROR", () => {
     expect(classifyNavigationFailure({ httpStatus: 404 })?.kind).toBe(
       "HTTP_ERROR",

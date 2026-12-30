@@ -4,18 +4,19 @@
 [![CalVer](https://img.shields.io/badge/CalVer-YEAR.DATE.SEQUENCE-blue)](#release-versions)
 
 This project builds plain-text uBlock Origin lists that change how websites look and behave.
-The current filters cover three sites:
+The current filters cover four sites:
 
+- [`filters/costco.com/`](filters/costco.com/) applies a GitHub Dark theme to `www.costco.com` (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/ebay.com/`](filters/ebay.com/) applies a GitHub Dark theme to eBay (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/news.ycombinator.com/`](filters/news.ycombinator.com/) applies a GitHub Dark theme to Hacker News and Algolia Search (`dark-mode-github-dark`, tag `dark-mode`).
 - [`filters/reddit.com/`](filters/reddit.com/) removes unauthenticated login modals and sign-in overlays on Reddit (`no-login-modals`, tags `ux`, `anti-nag`, `login-wall`).
 
 The compiler generates two subscription sets:
 
-- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one (`ebay.com`, `news.ycombinator.com`, and `reddit.com`).
-- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode` (`ebay.com` and `news.ycombinator.com`).
+- [`all-defaults`](sets/all-defaults.toml) selects the default variant for each site that declares one (`costco.com`, `ebay.com`, `news.ycombinator.com`, and `reddit.com`).
+- [`dark-mode`](sets/dark-mode.toml) selects every variant tagged `dark-mode` (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 
-Both sets include the two dark-mode variants (`ebay.com` and `news.ycombinator.com`).
+Both sets include the three dark-mode variants (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 `all-defaults` also includes `reddit.com::no-login-modals`.
 
 ## Use the lists in uBlock Origin

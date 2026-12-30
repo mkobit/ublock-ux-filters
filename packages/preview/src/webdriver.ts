@@ -46,6 +46,9 @@ export class CaptureFailureError extends Error {
 const BOT_CHALLENGE_PATTERN =
   /captcha|verify you are human|access denied|attention required/i;
 
+// Google requires this notice on normal pages that have a protected form.
+const RECAPTCHA_NOTICE_PATTERN = /protected by (?:google )?recaptcha/gi;
+
 const LOCALE_SEGMENT_PATTERN = /^\/[a-z]{2}(?:[-_][a-z]{2})?(?=\/|$)/i;
 
 function pageIdentity(url: string): string {
@@ -104,7 +107,7 @@ export function classifyNavigationFailure(
 
   if (
     BOT_CHALLENGE_PATTERN.test(title) ||
-    BOT_CHALLENGE_PATTERN.test(bodyText)
+    BOT_CHALLENGE_PATTERN.test(bodyText.replace(RECAPTCHA_NOTICE_PATTERN, ""))
   ) {
     return {
       kind: "BOT_CHALLENGE",

@@ -1,0 +1,56 @@
+! Title: Costco - dark theme
+! Description: A dark mode for Costco using uBlock Origin :style() filters
+! Only www.costco.com is covered. Other Costco sites, such as customerservice.costco.com, use different page code.
+
+! ==========================================================================
+! 1. COLOR SCHEME AND MATERIAL UI PALETTE
+! ==========================================================================
+! Costco draws most components from these variables, so they also cover pages that are not listed here.
+www.costco.com##:root:style(color-scheme: dark !important; --mui-palette-primary-main: #1f6feb !important; --mui-palette-primary-light: #388bfd !important; --mui-palette-primary-dark: #1158c7 !important; --mui-palette-secondary-main: #1f6feb !important; --mui-palette-secondary-light: #388bfd !important; --mui-palette-secondary-dark: #1158c7 !important; --mui-palette-error-main: #f85149 !important; --mui-palette-error-light: #ff7b72 !important; --mui-palette-error-dark: #da3633 !important; --mui-palette-background-default: #0d1117 !important; --mui-palette-background-paper: #161b22 !important; --mui-palette-common-background: #0d1117 !important; --mui-palette-common-onBackground: #c9d1d9 !important; --mui-palette-red-100: #3d1518 !important; --mui-palette-red-500: #f85149 !important; --mui-palette-yellow-100: #2e2a1f !important; --mui-palette-black: #c9d1d9 !important; --mui-palette-common-black: #c9d1d9 !important; --mui-palette-gray-100: #161b22 !important; --mui-palette-gray-150: #161b22 !important; --mui-palette-gray-200: #21262d !important; --mui-palette-gray-300: #30363d !important; --mui-palette-gray-400: #30363d !important; --mui-palette-gray-500: #484f58 !important; --mui-palette-gray-600: #8b949e !important; --mui-palette-gray-700: #8b949e !important; --mui-palette-gray-800: #a5adb6 !important; --mui-palette-gray-900: #c9d1d9 !important; --mui-palette-grey-50: #161b22 !important; --mui-palette-grey-100: #161b22 !important; --mui-palette-grey-200: #21262d !important; --mui-palette-grey-300: #30363d !important; --mui-palette-grey-400: #484f58 !important; --mui-palette-grey-500: #6e7681 !important; --mui-palette-grey-600: #8b949e !important; --mui-palette-grey-700: #a5adb6 !important; --mui-palette-grey-800: #c9d1d9 !important; --mui-palette-grey-900: #f0f6fc !important; --mui-palette-grey-A100: #161b22 !important; --mui-palette-grey-A200: #21262d !important; --mui-palette-grey-A400: #484f58 !important; --mui-palette-grey-A700: #a5adb6 !important; --mui-palette-green-100: #12261e !important; --mui-palette-green-200: #3fb950 !important; --mui-palette-green-500: #3fb950 !important; --mui-palette-green-700: #56d364 !important; --mui-palette-blue-100: #121d2f !important; --mui-palette-blue-500: #1f6feb !important; --mui-palette-blue-600: #1f6feb !important; --mui-palette-blue-700: #388bfd !important; --mui-palette-orange: #f0883e !important; --mui-palette-text-primary: #c9d1d9 !important; --mui-palette-text-secondary: #a5adb6 !important; --mui-palette-text-default: #c9d1d9 !important; --mui-palette-text-medium: #a5adb6 !important; --mui-palette-text-light: #8b949e !important; --mui-palette-text-error: #f85149 !important; --mui-palette-text-success: #3fb950 !important; --mui-palette-text-caution: #f0883e !important; --mui-palette-text-link: #58a6ff !important; --mui-palette-text-disabled: #6e7681 !important; --mui-palette-text-primaryChannel: 201 209 217 !important; --mui-palette-text-secondaryChannel: 165 173 182 !important; --mui-palette-background-defaultChannel: 13 17 23 !important; --mui-palette-background-paperChannel: 22 27 34 !important; --mui-palette-icon-default: #c9d1d9 !important; --mui-palette-icon-primary: #58a6ff !important; --mui-palette-icon-secondary: #484f58 !important; --mui-palette-icon-success: #3fb950 !important; --mui-palette-divider: #30363d !important; --mui-palette-action-active: #a5adb6 !important; --mui-palette-action-hover: rgba(177, 186, 196, 0.12) !important; --mui-palette-action-selected: rgba(177, 186, 196, 0.2) !important; --mui-palette-action-disabled: #6e7681 !important; --mui-palette-action-disabledBackground: #21262d !important; --mui-palette-action-focus: rgba(177, 186, 196, 0.2) !important; --mui-palette-Alert-errorColor: #ffb3ad !important; --mui-palette-Alert-infoColor: #a5d6ff !important; --mui-palette-Alert-successColor: #aff5b4 !important; --mui-palette-Alert-warningColor: #f8e3a1 !important; --mui-palette-Alert-errorStandardBg: #2d1517 !important; --mui-palette-Alert-infoStandardBg: #121d2f !important; --mui-palette-Alert-successStandardBg: #12261e !important; --mui-palette-Alert-warningStandardBg: #2e2a1f !important; --mui-palette-FilledInput-bg: #161b22 !important; --mui-palette-FilledInput-hoverBg: #21262d !important; --mui-palette-FilledInput-disabledBg: #21262d !important; --mui-palette-TableCell-border: #30363d !important;)
+www.costco.com##html, body:style(background-color: #0d1117 !important; color: #c9d1d9 !important;)
+
+! ==========================================================================
+! 2. MATERIAL UI PARTS WITH FIXED COLORS
+! ==========================================================================
+! Boxes are transparent, so pop-ups and bars that float above content need their own background.
+! Class names such as mui-bhecm7 change with each site release, so use only the stable names.
+www.costco.com##.MuiBox-root:style(background-color: transparent !important;)
+www.costco.com##header, footer, #header-widget, #footer-widget:style(background-color: #161b22 !important; color: #c9d1d9 !important;)
+www.costco.com##.MuiBox-root:has(> .MuiBox-root > .MuiBox-root > #popupTitleId), .MuiBox-root:has(> ul):has(> .MuiBox-root > a.MuiLink-underlineNone):style(background-color: #161b22 !important; border-color: #30363d !important;)
+www.costco.com##.MuiOutlinedInput-root:style(background-color: #0d1117 !important; color: #f0f6fc !important;)
+www.costco.com##.MuiIconButton-root:style(background-color: #21262d !important; color: #c9d1d9 !important;)
+www.costco.com##.MuiIconButton-root svg, .MuiIconButton-root svg path:style(color: #c9d1d9 !important; fill: #c9d1d9 !important;)
+www.costco.com##.MuiSkeleton-root:style(background-color: #21262d !important;)
+www.costco.com##hr.MuiDivider-root:style(background-color: #30363d !important; border-color: #30363d !important;)
+www.costco.com##.MuiPaper-root:style(background-color: #161b22 !important; color: #c9d1d9 !important;)
+www.costco.com##.MuiButton-text-button-alternate:style(background-color: #0d1117 !important; color: #c9d1d9 !important; border-color: #484f58 !important;)
+www.costco.com##.MuiInputLabel-root:style(color: #8b949e !important;)
+www.costco.com##.MuiBreadcrumbs-separator, footer .MuiBox-root, footer .MuiTypography-root:style(color: #a5adb6 !important;)
+www.costco.com##.MuiBox-root > .MuiTypography-bodyCopy:not(.MuiButton-root *):style(color: #c9d1d9 !important;)
+www.costco.com##.MuiBox-root > .MuiTypography-t6, .MuiBox-root > .MuiTypography-t7:not(:has(> span:only-child)), button > .MuiTypography-l2:style(color: #a5adb6 !important;)
+www.costco.com##.MuiTypography-b3, .MuiTypography-b3 > span:style(color: #a5adb6 !important;)
+www.costco.com##.MuiInput-input:style(background-color: #0d1117 !important; color: #c9d1d9 !important;)
+! Savings text
+www.costco.com##.MuiBox-root > .MuiTypography-t7 > span:only-child, .MuiTypography-b2 > span > span:style(color: #3fb950 !important;)
+www.costco.com##a.MuiLink-root, a.MuiLink-root .MuiTypography-root, a.MuiLink-root > span.MuiBox-root, .MuiButton-text-button, .MuiButton-text-button .MuiTypography-root, .MuiButton-tertiary:style(color: #58a6ff !important;)
+www.costco.com##.MuiInputBase-root svg, a.MuiLink-root svg, .MuiButton-text-button svg:style(color: #58a6ff !important;)
+www.costco.com##a.MuiLink-root:style(background-color: transparent !important;)
+
+! ==========================================================================
+! 3. REVIEWS, OLDER PAGES (CART) AND CONTENT PAGES
+! ==========================================================================
+www.costco.com##[class^="bv_"]:style(color: #c9d1d9 !important;)
+www.costco.com##table, tr, th, td, form, .row, [class*="rs-newgrid"]:style(background-color: transparent !important; border-color: #30363d !important;)
+www.costco.com##button[class*="rs-"], button[id*="rs-costco"], form button:not([class*="Mui"], .btn):style(background-color: #21262d !important; color: #c9d1d9 !important; border-color: #30363d !important;)
+! Membership page
+www.costco.com##[class*="mb__benefits-"], [id^="rs-costco-membership"] span:style(color: #c9d1d9 !important;)
+www.costco.com##a[class*="rs-costco-"]:style(background-color: #21262d !important; color: #58a6ff !important; border-color: #30363d !important;)
+www.costco.com##div:has(> #rs-costco-membership-membershiptype-row-label):style(background-color: #161b22 !important;)
+www.costco.com##.col-xs-12 > button:not([class]):style(background-color: #21262d !important; color: #c9d1d9 !important; border-color: #30363d !important;)
+www.costco.com##hr:style(border-color: #30363d !important;)
+www.costco.com##:is(h1, h2, h3, h4, h5, h6, p, li, label, dt, dd, th, td):not([class*="Mui"]), .body-copy, .h5-style-guide, #ot-sdk-btn:style(color: #c9d1d9 !important;)
+www.costco.com##a:not([class*="Mui"]):not(.btn, .nav-item, .nav-flyout, #oo_tab, [class*="button"]):style(color: #58a6ff !important;)
+www.costco.com##nav.menu a.nav-item, nav.menu a.nav-flyout:style(color: #ffffff !important;)
+www.costco.com###top-bar, .panel, .panel-body, .panel-heading, .well, .modal-content, .dropdown-menu, .popover, .list-group-item:style(background-color: #161b22 !important; color: #c9d1d9 !important; border-color: #30363d !important;)
+www.costco.com##.form-control, select, textarea:style(background-color: #0d1117 !important; color: #f0f6fc !important; border-color: #30363d !important;)
+www.costco.com##.search-ico-button:style(background-color: #21262d !important; color: #c9d1d9 !important; border-color: #30363d !important;)

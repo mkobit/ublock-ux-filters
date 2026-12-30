@@ -5,7 +5,11 @@ import { verifyCanary } from "./canary.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
 import { prepareSession } from "./session.ts";
 import type { ToolchainPaths } from "./toolchain.ts";
-import type { CaptureError, WebDriverLaunchOptions } from "./webdriver.ts";
+import type {
+  CaptureError,
+  NavigationFailure,
+  WebDriverLaunchOptions,
+} from "./webdriver.ts";
 import {
   CaptureFailureError,
   classifyNavigationFailure,
@@ -87,6 +91,44 @@ async function tryCaptureFailureScreenshot(
   }
 }
 
+// The page submits this form itself, so also check for the URL it leads to.
+const SCRIPT_CHALLENGE_SCRIPT =
+  "return document.querySelector('input[name=\"js_challenge\"]') !== null || new URLSearchParams(location.search).has('js_challenge');";
+
+async function inspectPage(
+  driver: CaptureDriver,
+  requestedUrl: string,
+): Promise<{
+  finalUrl: string;
+  httpStatus: number | null;
+  failure: NavigationFailure | null;
+}> {
+  const hasScriptChallenge = await driver
+    .executeScript<unknown>(SCRIPT_CHALLENGE_SCRIPT)
+    .then((value) => value === true)
+    .catch(() => false);
+  // Keep the requested URL if the current URL query fails.
+  const finalUrl = await driver.getCurrentUrl().catch(() => requestedUrl);
+  const httpStatus = await driver.getHttpStatus().catch(() => null);
+  const [title, bodyText] = await Promise.all([
+    driver.getTitle().catch(() => ""),
+    driver
+      .executeScript<string>(
+        "return document.body?.innerText?.slice(0, 4000) ?? '';",
+      )
+      .catch(() => ""),
+  ]);
+  const failure = classifyNavigationFailure({
+    httpStatus,
+    title,
+    bodyText,
+    requestedUrl,
+    finalUrl,
+    hasScriptChallenge,
+  });
+  return { finalUrl, httpStatus, failure };
+}
+
 async function captureTargetWithRetries(
   driver: CaptureDriver,
   target: CaptureTargetSpec,
@@ -101,49 +143,38 @@ async function captureTargetWithRetries(
     let waitMs: number | undefined;
     let finalUrl = target.url;
     let httpStatus: number | null = null;
-    let failure: { kind: CaptureError["kind"]; message: string } | null = null;
+    let failure: NavigationFailure | null = null;
 
     try {
       await driver.navigate(target.url);
       navigateMs = Date.now() - navStart;
 
-      try {
-        finalUrl = await driver.getCurrentUrl();
-      } catch {
-        // Keep requested URL if current URL query fails.
-      }
-      try {
-        httpStatus = await driver.getHttpStatus();
-      } catch {
-        httpStatus = null;
-      }
-
-      const [title, bodyText] = await Promise.all([
-        driver.getTitle().catch(() => ""),
-        driver
-          .executeScript<string>(
-            "return document.body?.innerText?.slice(0, 4000) ?? '';",
-          )
-          .catch(() => ""),
-      ]);
-
-      failure = classifyNavigationFailure({ httpStatus, title, bodyText });
+      ({ finalUrl, httpStatus, failure } = await inspectPage(
+        driver,
+        target.url,
+      ));
 
       if (failure === null && target.waitFor !== undefined) {
         const waitStart = Date.now();
+        let selectorFailure: NavigationFailure | null = null;
         try {
           await driver.waitForSelector(target.waitFor, WAIT_FOR_TIMEOUT_MS);
-          waitMs = Date.now() - waitStart;
         } catch (error) {
-          waitMs = Date.now() - waitStart;
           const message =
             error instanceof Error ? error.message : String(error);
-          failure = classifyNavigationFailure({
+          selectorFailure = classifyNavigationFailure({
             httpStatus,
             timedOutPhase: "selector",
             message,
           });
         }
+        waitMs = Date.now() - waitStart;
+        // Page scripts can navigate away during the wait.
+        ({ finalUrl, httpStatus, failure } = await inspectPage(
+          driver,
+          target.url,
+        ));
+        failure ??= selectorFailure;
       }
 
       if (failure === null) {
@@ -169,7 +200,7 @@ async function captureTargetWithRetries(
       });
     }
 
-    if (attempt < MAX_RETRIES) {
+    if (attempt < MAX_RETRIES && failure?.retryable !== false) {
       const backoff =
         RETRY_BACKOFF_MS[attempt] ??
         RETRY_BACKOFF_MS[RETRY_BACKOFF_MS.length - 1] ??

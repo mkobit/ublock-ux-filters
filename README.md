@@ -175,6 +175,9 @@ Per-host filter packages under `filters/*` use the `@ublock-ux-filters/*` scope 
 ## Visual preview and capture
 
 Each host can declare `[preview]` in `filter.toml` with a `ci` flag and `[[preview.targets]]` entries (`url`, `label`, optional `ci`, and optional `wait_for` selector).
+Set `wait_for` to a CSS selector that only the expected content has.
+A capture reports an error, not `captured`, when the selector does not appear (`SELECTOR_TIMEOUT`), when the target lands on a different host or path (`REDIRECTED`), or when the site serves a bot challenge (`BOT_CHALLENGE`).
+The redirect check ignores the scheme, `www.`, query, fragment, trailing slash, and a leading locale path such as `/en-us/`.
 `packages/preview` downloads and caches pinned Firefox, `geckodriver`, and uBlock Origin artifacts, verifies their SHA-256 checksums, and runs each session in a temporary profile.
 
 - **Interactive preview:** open a visible isolated Firefox window with a compiled variant loaded:

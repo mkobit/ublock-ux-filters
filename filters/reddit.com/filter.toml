@@ -15,8 +15,10 @@ ci = false
 url = "https://www.reddit.com/"
 label = "reddit-home"
 ci = false
+wait_for = "shreddit-post"
 
 [[preview.targets]]
-url = "https://old.reddit.com/"
-label = "reddit-old"
+url = "https://www.reddit.com/r/firefox/"
+label = "reddit-subreddit"
 ci = false
+wait_for = "shreddit-post"

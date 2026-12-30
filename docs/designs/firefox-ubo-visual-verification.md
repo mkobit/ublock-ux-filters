@@ -204,7 +204,7 @@ Before navigating to any live third-party URL in `capture`, the session starts a
 1.  **Interactive preview (`bun run preview --host <host> [--variant <variant>]`):** Compiles the current workspace, provisions a visible Firefox session with the target filter, opens the declared `[preview.targets]` tabs, and waits without WebDriver timeouts until the user closes Firefox or sends `SIGINT`.
 2.  **Automated capture (`bun run capture`):**
     -   Accepts `--host` / `--variant` filters or `--base-ref <sha>` for PR diff mode.
-    -   In PR diff mode, diffs modified files against `<base-ref>` to select affected `<host>::<variant>` pairs (including `.ubo` changes, `filter.toml` changes such as `[preview.targets]` URL or `wait_for` updates, and shared build input changes that alter compiled output), compiles both `<base-ref>` (with its own frozen dependencies in a separate worktree) and the working tree, marks variants absent from `<base-ref>` as 2-way (`raw` + `pr`) instead of 3-way (`raw` + `base` + `pr`), and records removed variants or targets as `removed` in the report.
+    -   In PR diff mode, diffs modified files against `<base-ref>` to select affected `<host>/<variant>` pairs (including `.ubo` changes, `filter.toml` changes such as `[preview.targets]` URL or `wait_for` updates, and shared build input changes that alter compiled output), compiles both `<base-ref>` (with its own frozen dependencies in a separate worktree) and the working tree, marks variants absent from `<base-ref>` as 2-way (`raw` + `pr`) instead of 3-way (`raw` + `base` + `pr`), and records removed variants or targets as `removed` in the report.
     -   In `--ci` mode, skips targets using host-level opt-out precedence (`preview.ci === false` or `target.ci === false`), recording `SKIPPED_BY_CONFIG`.
     -   Runs each pass (`raw`, `base`, `pr`) in its own isolated session through `geckodriver`, passes the loopback canary check (on `base` and `pr`), navigates to each live URL with bounded retries, and saves full-viewport PNGs.
     -   Classifies failures into typed error records (`UBO_LOAD_ERROR`, `BOT_CHALLENGE`, `HTTP_ERROR`, `NAVIGATION_TIMEOUT`, `SELECTOR_TIMEOUT`) containing `finalUrl`, `httpStatus`, `retryCount`, `phaseTimingsMs`, and `failureScreenshotPath`.
@@ -497,9 +497,9 @@ Each phase leaves the repository buildable and passing its verification checkpoi
 -   **Type / Scope:** TypeScript module and unit tests.
 -   **Rationale and proposed changes:**
     -   Inspect `git diff --name-only <base-ref>...HEAD` and apply deterministic mapping rules:
-        -   Changed `filters/<host>/<variant-file>.ubo` -> select `<host>::<variant>` matching `variant.file`.
+        -   Changed `filters/<host>/<variant-file>.ubo` -> select `<host>/<variant>` matching `variant.file`.
         -   Changed `filters/<host>/filter.toml` -> select all `[preview]` variants of `<host>` (including when only `[preview.targets]` `url`, `wait_for`, or `ci` metadata changed without changing compiled rules), and check `<base-ref>` vs `HEAD` for removed variants or removed target labels.
-        -   Changed shared build inputs (`packages/builder/`, `packages/schema/`, `package.json`, `bun.lock`) -> select any `[preview]`-configured `<host>::<variant>` whose compiled `dist/raw/<host>/<variant>.txt` differs between `<base-ref>` and `HEAD`.
+        -   Changed shared build inputs (`packages/builder/`, `packages/schema/`, `package.json`, `bun.lock`) -> select any `[preview]`-configured `<host>/<variant>` whose compiled `dist/raw/<host>/<variant>.txt` differs between `<base-ref>` and `HEAD`.
         -   Other files (such as `README.md`, `filters/<host>/README.md`, `filters/<host>/assets/`, or `docs/`) -> select nothing.
     -   Compile `<base-ref>` with `git worktree add --detach <tmpWorktree> <base-ref>`, run `bun install --frozen-lockfile` and `bun packages/builder/src/index.ts build --out <tmpDist>` inside `<tmpWorktree>`, and clean up `<tmpWorktree>` with `git worktree remove --force <tmpWorktree>`.
     -   Mark a variant absent from `<tmpDist>/manifest.json` as 2-way (`raw` + `pr`) instead of 3-way (`raw` + `base` + `pr`).

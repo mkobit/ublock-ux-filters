@@ -709,7 +709,7 @@ allowed_domains = ["app.example"]
 file = "dark.ubo"
 description = "App dark"
 tags = []
-includes = ["shared.example::base"]
+includes = ["shared.example/base"]
 
 [preview]
 ci = true
@@ -733,7 +733,7 @@ label = "home"
       `name = "app"
 description = "App subscription"
 mode = "explicit"
-include = ["app.example::dark"]
+include = ["app.example/dark"]
 `,
       "utf8",
     );

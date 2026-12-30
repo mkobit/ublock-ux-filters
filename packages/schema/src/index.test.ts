@@ -31,12 +31,12 @@ describe("Host descriptors", () => {
           variants: {
             "dark-mode-github-dark": {
               ...variant,
-              includes: ["news.ycombinator.com::base"],
+              includes: ["news.ycombinator.com/base"],
             },
           },
           aliases: {
             "old-dark": "dark-mode-github-dark",
-            "ebay.com::old-theme": "ebay.com::dark-mode-github-dark",
+            "ebay.com/old-theme": "ebay.com/dark-mode-github-dark",
           },
         },
         "ebay.com",
@@ -51,12 +51,12 @@ describe("Host descriptors", () => {
           file: "dark-mode-github-dark.ubo",
           description: "Dark theme for eBay",
           tags: ["dark-mode"],
-          includes: ["news.ycombinator.com::base"],
+          includes: ["news.ycombinator.com/base"],
         },
       },
       aliases: {
         "old-dark": "dark-mode-github-dark",
-        "ebay.com::old-theme": "ebay.com::dark-mode-github-dark",
+        "ebay.com/old-theme": "ebay.com/dark-mode-github-dark",
       },
     });
   });
@@ -106,7 +106,7 @@ describe("Host descriptors", () => {
     ],
     [
       "An alias has a malformed target",
-      { ...host, aliases: { old: "ebay.com::" } },
+      { ...host, aliases: { old: "ebay.com/" } },
       /aliases/,
     ],
     [
@@ -351,7 +351,7 @@ describe("Bundle descriptors", () => {
           ...set,
           mode: "tag",
           tag: "dark-mode",
-          exclude: ["ebay.com", "news.ycombinator.com::base"],
+          exclude: ["ebay.com", "news.ycombinator.com/base"],
         },
         "dark-mode",
       ),
@@ -360,7 +360,7 @@ describe("Bundle descriptors", () => {
       description: "Dark themes",
       mode: "tag",
       tag: "dark-mode",
-      exclude: ["ebay.com", "news.ycombinator.com::base"],
+      exclude: ["ebay.com", "news.ycombinator.com/base"],
     });
   });
 
@@ -370,7 +370,7 @@ describe("Bundle descriptors", () => {
         {
           ...set,
           mode: "explicit",
-          include: ["ebay.com", "news.ycombinator.com::base"],
+          include: ["ebay.com", "news.ycombinator.com/base"],
         },
         "dark-mode",
       ),
@@ -378,7 +378,7 @@ describe("Bundle descriptors", () => {
       name: "dark-mode",
       description: "Dark themes",
       mode: "explicit",
-      include: ["ebay.com", "news.ycombinator.com::base"],
+      include: ["ebay.com", "news.ycombinator.com/base"],
     });
   });
 
@@ -397,7 +397,7 @@ describe("Bundle descriptors", () => {
     ["Tag mode has no tag", { ...set, mode: "tag" }, /tag/],
     [
       "An inclusion has a malformed variant",
-      { ...set, mode: "explicit", include: ["ebay.com::"] },
+      { ...set, mode: "explicit", include: ["ebay.com/"] },
       /include/,
     ],
     [
@@ -449,13 +449,13 @@ describe("Filter tokens", () => {
   test.each([
     ["ebay.com", { host: "ebay.com" }],
     [
-      "news.ycombinator.com::base",
+      "news.ycombinator.com/base",
       { host: "news.ycombinator.com", variant: "base" },
     ],
-    ["ebay.com::", null],
-    ["::base", null],
-    ["ebay.com::base::old", null],
-    ["ebay.com/path", null],
+    ["ebay.com/", null],
+    ["/base", null],
+    ["ebay.com/base/old", null],
+    ["ebay.com::path", null],
   ] as const)("Parses %s", (token, expected) => {
     expect(splitFilterToken(token)).toEqual(expected);
   });
@@ -501,53 +501,46 @@ describe("stripFragmentHeaders", () => {
 
 describe("Filter selection", () => {
   const catalog = {
-    ids: new Set([
-      "a.example::x",
-      "a.example::y",
-      "b.example::x",
-      "c.example::z",
-    ]),
+    ids: new Set(["a.example/x", "a.example/y", "b.example/x", "c.example/z"]),
     defaults: new Map([
-      ["a.example", "a.example::x"],
-      ["b.example", "b.example::x"],
+      ["a.example", "a.example/x"],
+      ["b.example", "b.example/x"],
     ]),
-    aliases: new Map([["a.example::old", "a.example::y"]]),
+    aliases: new Map([["a.example/old", "a.example/y"]]),
   };
-  const bundle = ["a.example::x", "b.example::x"];
+  const bundle = ["a.example/x", "b.example/x"];
   const select = (include: string[], exclude: string[] = [], start = bundle) =>
     selectFilters(catalog, start, include, exclude);
 
   test("adds to the bundle and removes from it", () => {
     expect(select([]).ids).toEqual(bundle);
-    expect(select(["c.example::z"]).ids).toEqual([...bundle, "c.example::z"]);
-    expect(select([], ["a.example"]).ids).toEqual(["b.example::x"]);
-    expect(select(["b.example"], [], []).ids).toEqual(["b.example::x"]);
+    expect(select(["c.example/z"]).ids).toEqual([...bundle, "c.example/z"]);
+    expect(select([], ["a.example"]).ids).toEqual(["b.example/x"]);
+    expect(select(["b.example"], [], []).ids).toEqual(["b.example/x"]);
   });
 
   test("include keeps the filters that the bundle has for that site", () => {
-    expect(select(["a.example::y"]).ids).toEqual([
-      "a.example::x",
-      "a.example::y",
-      "b.example::x",
+    expect(select(["a.example/y"]).ids).toEqual([
+      "a.example/x",
+      "a.example/y",
+      "b.example/x",
     ]);
   });
 
   test("include and exclude together replace one filter with another", () => {
-    expect(select(["a.example::y"], ["a.example::x"]).ids).toEqual([
-      "a.example::y",
-      "b.example::x",
+    expect(select(["a.example/y"], ["a.example/x"]).ids).toEqual([
+      "a.example/y",
+      "b.example/x",
     ]);
   });
 
   test("exclude always wins", () => {
-    expect(select(["a.example::y"], ["a.example"]).ids).toEqual([
-      "b.example::x",
-    ]);
-    expect(select(["a.example::y"], ["a.example::y"]).ids).toEqual(bundle);
+    expect(select(["a.example/y"], ["a.example"]).ids).toEqual(["b.example/x"]);
+    expect(select(["a.example/y"], ["a.example/y"]).ids).toEqual(bundle);
   });
 
   test("the order and number of names do not change the result", () => {
-    const names = ["a.example::y", "c.example::z", "a.example::old"];
+    const names = ["a.example/y", "c.example/z", "a.example/old"];
     const expected = select(names);
     expect(select([...names].reverse())).toEqual(expected);
     expect(select([...names, ...names])).toEqual(expected);
@@ -559,9 +552,9 @@ describe("Filter selection", () => {
   });
 
   test("an unknown name changes nothing and is reported", () => {
-    expect(select(["a.example::gone", "c.example"], ["d.example"])).toEqual({
+    expect(select(["a.example/gone", "c.example"], ["d.example"])).toEqual({
       ids: bundle,
-      unknown: ["a.example::gone", "c.example", "d.example"],
+      unknown: ["a.example/gone", "c.example", "d.example"],
     });
   });
 });

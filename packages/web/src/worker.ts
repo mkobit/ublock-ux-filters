@@ -19,7 +19,7 @@ const LIST_CACHE_CONTROL = "public, max-age=300";
 const BUNDLE_ROOT = "/bundles/";
 
 // The endpoint writes unknown names into the list, so keep out anything that could become a rule.
-const PRINTABLE_NAME = /^[a-z0-9.:-]{1,120}$/i;
+const PRINTABLE_NAME = /^[a-z0-9./-]{1,120}$/i;
 
 function textResponse(
   body: string | null,
@@ -38,14 +38,21 @@ function textResponse(
   return new Response(body, { status, headers });
 }
 
-// The same rules give the same ETag, so a client that has them gets a short 304 answer.
+// The version header changes with each commit, so the ETag ignores it. The ETag is weak
+// because lists with the same rules can differ in that header.
 async function listResponse(request: Request, body: string): Promise<Response> {
   const digest = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)),
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(body.replace(/^! Version: .*$/m, "")),
+    ),
   );
   const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0"));
   const etag = `"${hash.join("")}"`;
-  const headers = { "Cache-Control": LIST_CACHE_CONTROL, ETag: etag };
+  const headers = {
+    "Cache-Control": LIST_CACHE_CONTROL,
+    ETag: `W/${etag}`,
+  };
   const known = (request.headers.get("If-None-Match") ?? "")
     .split(",")
     .map((tag) => tag.trim().replace(/^W\//, ""));

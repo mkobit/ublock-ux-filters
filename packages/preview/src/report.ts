@@ -70,7 +70,7 @@ function renderPanel(title: string, imagePath: string): string {
 function renderResultCard(result: TargetResult): string {
   const header = `<div class="card-header">
     <div>
-      <strong>${escapeHtml(result.host)}</strong> :: <code>${escapeHtml(result.variant)}</code> / <code>${escapeHtml(result.label)}</code>
+      <strong>${escapeHtml(result.host)}</strong> / <code>${escapeHtml(result.variant)}</code> / <code>${escapeHtml(result.label)}</code>
       <div class="url"><a href="${escapeHtml(result.url)}" rel="noreferrer">${escapeHtml(result.url)}</a></div>
     </div>
     ${renderBadge(result)}

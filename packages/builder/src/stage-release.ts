@@ -59,7 +59,7 @@ function parseManifest(raw: unknown): ReleaseManifest {
   const entries: Record<string, ManifestEntry> = {};
   for (const [id, entryValue] of Object.entries(raw.entries)) {
     if (
-      !/^[a-z0-9][a-z0-9.-]*::[a-z0-9-]+$/.test(id) ||
+      !/^[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+$/.test(id) ||
       !isRecord(entryValue) ||
       typeof entryValue.fragmentPath !== "string" ||
       !/^raw\/[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+\.txt$/.test(

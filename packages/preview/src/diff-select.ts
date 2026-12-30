@@ -477,12 +477,12 @@ export async function selectCapturePlan(
             getHeadHostMeta,
           );
           const uboChanged = transitiveIds.some((id) => {
-            const sepIdx = id.indexOf("::");
+            const sepIdx = id.indexOf("/");
             if (sepIdx <= 0) {
               return false;
             }
             const depHost = id.slice(0, sepIdx);
-            const depVariant = id.slice(sepIdx + 2);
+            const depVariant = id.slice(sepIdx + 1);
             const depFile =
               getHeadHostMeta(depHost)?.variants[depVariant]?.file;
             return (

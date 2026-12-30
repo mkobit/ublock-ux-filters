@@ -1,4 +1,4 @@
 name = "dark-mode"
-description = "A subscription list containing dark mode filters"
+description = "Only the dark themes"
 mode = "tag"
 tag = "dark-mode"

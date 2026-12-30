@@ -198,7 +198,7 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
     });
     await Bun.write(join(nextDir, "index.html"), html);
     await Bun.write(join(nextDir, "styles.css"), renderCss());
-    await Bun.write(join(nextDir, "app.js"), renderAppJs());
+    await Bun.write(join(nextDir, "app.js"), await renderAppJs());
     await Bun.write(join(nextDir, "_headers"), renderHeaders());
 
     await rm(outDir, { recursive: true, force: true });

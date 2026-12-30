@@ -1,9 +1,14 @@
+import { join } from "node:path";
 import type {
   BuildManifest,
   ManifestBundle,
   ManifestEntry,
   ManifestHost,
 } from "../../schema/src/index.ts";
+import { EMPTY_BUNDLE } from "../../schema/src/index.ts";
+import type { PageCatalog } from "./address.ts";
+import { buildAddress } from "./address.ts";
+import { REPOSITORY_URL } from "./links.ts";
 
 export type { BuildManifest, ManifestBundle, ManifestEntry, ManifestHost };
 
@@ -45,16 +50,6 @@ export function normalizeBaseUrl(baseUrl: string): string {
   return parsed.toString();
 }
 
-export function buildSubscribeHref(
-  relativePath: string,
-  title: string,
-  baseUrl: string,
-): string {
-  const effectiveBase = normalizeBaseUrl(baseUrl);
-  const locationUrl = new URL(relativePath, effectiveBase).toString();
-  return `abp:subscribe?location=${encodeURIComponent(locationUrl)}&title=${encodeURIComponent(title)}`;
-}
-
 function collectTags(variants: readonly VariantCatalogItem[]): string[] {
   const tags = new Set<string>();
   for (const item of variants) {
@@ -65,27 +60,21 @@ function collectTags(variants: readonly VariantCatalogItem[]): string[] {
   return [...tags].sort((left, right) => left.localeCompare(right));
 }
 
-function renderBundleCard(bundle: ManifestBundle, baseUrl: string): string {
-  const address = `bundles/${bundle.name}`;
-  const title = `uBlock UX filters: ${bundle.name}`;
-  const subscribeHref = buildSubscribeHref(address, title, baseUrl);
-  const memberLabel =
-    bundle.members.length === 1
-      ? "1 filter"
-      : `${bundle.members.length} filters`;
+function countFilters(count: number): string {
+  return count === 1 ? "1 filter" : `${count} filters`;
+}
+
+function renderStart(
+  name: string,
+  description: string,
+  detail: string,
+  checked: boolean,
+): string {
   return [
-    `<article class="card bundle-card">`,
-    `  <div class="card-header">`,
-    `    <h3>${escapeHtml(bundle.name)}</h3>`,
-    `    <span class="badge">${escapeHtml(memberLabel)}</span>`,
-    `  </div>`,
-    `  <p class="card-description">${escapeHtml(bundle.description)}</p>`,
-    `  <div class="card-actions">`,
-    `    <a class="button button-primary" href="${escapeHtml(subscribeHref)}" data-subscribe-path="${escapeHtml(address)}" data-subscribe-title="${escapeHtml(title)}">Subscribe</a>`,
-    `    <a class="button button-secondary" href="${escapeHtml(address)}">Raw rules</a>`,
-    `    <button type="button" class="button button-secondary" data-copy-path="${escapeHtml(address)}">Copy URL</button>`,
-    `  </div>`,
-    `</article>`,
+    `<label class="choice">`,
+    `  <input type="radio" name="bundle" value="${escapeHtml(name)}"${checked ? " checked" : ""}>`,
+    `  <span><strong>${escapeHtml(name)}</strong> <span class="muted">${escapeHtml(detail)}</span><br>${escapeHtml(description)}</span>`,
+    `</label>`,
   ].join("\n");
 }
 
@@ -101,11 +90,8 @@ function renderAssetGallery(
   return [`  <div class="asset-gallery">`, ...images, `  </div>`].join("\n");
 }
 
-function renderVariantCard(item: VariantCatalogItem, baseUrl: string): string {
+function renderVariantCard(item: VariantCatalogItem, checked: boolean): string {
   const { entry, displayName, isDefault, rulesText, assets } = item;
-  const title = `${displayName} (${entry.variant})`;
-  const address = `bundles/none?include=${entry.id}`;
-  const subscribeHref = buildSubscribeHref(address, title, baseUrl);
   const ruleLabel =
     entry.ruleCount === 1 ? "1 rule" : `${entry.ruleCount} rules`;
   const searchBlob = [
@@ -120,35 +106,29 @@ function renderVariantCard(item: VariantCatalogItem, baseUrl: string): string {
   const tagsHtml = entry.tags
     .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
     .join("");
-  const defaultBadge = isDefault
-    ? `<span class="badge badge-accent">Default</span>`
-    : "";
+  const needs = entry.resolvedIncludes.map(
+    (id) => `<code>${escapeHtml(id)}</code>`,
+  );
 
   return [
-    `<article class="card variant-card" data-entry-id="${escapeHtml(entry.id)}" data-host="${escapeHtml(entry.host)}" data-variant="${escapeHtml(entry.variant)}" data-tags="${escapeHtml(entry.tags.join(","))}" data-search="${escapeHtml(searchBlob)}">`,
-    `  <div class="card-header">`,
-    `    <div>`,
-    `      <h3>${escapeHtml(displayName)}</h3>`,
-    `      <p class="card-meta"><code>${escapeHtml(entry.host)}</code> · <code>${escapeHtml(entry.variant)}</code> · ${escapeHtml(ruleLabel)}</p>`,
-    `    </div>`,
-    `    <div class="badge-group">${defaultBadge}</div>`,
-    `  </div>`,
-    `  <p class="card-description">${escapeHtml(entry.description)}</p>`,
-    entry.tags.length > 0 ? `  <div class="tag-list">${tagsHtml}</div>` : "",
+    `<article class="card variant-card" data-tags="${escapeHtml(entry.tags.join(","))}" data-search="${escapeHtml(searchBlob)}">`,
+    `  <h3>`,
+    `    <label class="choice">`,
+    `      <input type="checkbox" name="filter" value="${escapeHtml(entry.id)}"${checked ? " checked" : ""}>`,
+    `      <span>${escapeHtml(displayName)}<br><code>${escapeHtml(entry.id)}</code></span>`,
+    `    </label>`,
+    `  </h3>`,
+    `  <p>${escapeHtml(entry.description)}</p>`,
+    needs.length > 0
+      ? `  <p class="muted">Also adds ${needs.join(", ")}, which it needs.</p>`
+      : "",
     renderAssetGallery(assets, displayName),
-    `  <label class="custom-select">`,
-    `    <input type="checkbox" class="custom-select-checkbox" data-entry-id="${escapeHtml(entry.id)}">`,
-    `    <span>Include in custom list</span>`,
-    `  </label>`,
-    `  <div class="card-actions">`,
-    `    <a class="button button-primary" href="${escapeHtml(subscribeHref)}" data-subscribe-path="${escapeHtml(address)}" data-subscribe-title="${escapeHtml(title)}">Subscribe</a>`,
-    `    <a class="button button-secondary" href="${escapeHtml(address)}">Raw rules</a>`,
-    `    <button type="button" class="button button-secondary" data-copy-path="${escapeHtml(address)}">Copy URL</button>`,
-    `  </div>`,
+    `  <div class="tag-list">${isDefault ? `<span class="tag tag-default">Default for this site</span>` : ""}${tagsHtml}</div>`,
     `  <details class="rules-details">`,
-    `    <summary>View rules</summary>`,
-    `    <pre><code>${escapeHtml(rulesText)}</code></pre>`,
+    `    <summary>View ${escapeHtml(ruleLabel)}</summary>`,
+    `    <pre tabindex="0"><code>${escapeHtml(rulesText)}</code></pre>`,
     `  </details>`,
+    `  <p><a href="${escapeHtml(`${REPOSITORY_URL}/tree/main/filters/${entry.host}`)}">Source on GitHub<span class="sr-only"> for ${escapeHtml(displayName)}</span></a></p>`,
     `</article>`,
   ]
     .filter(Boolean)
@@ -162,28 +142,64 @@ export function renderHtml(input: RenderCatalogInput): string {
   );
   const tags = collectTags(variants);
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+  const start = manifest.bundles["all-defaults"] ?? bundles[0];
+  const startName = start?.name ?? EMPTY_BUNDLE;
+  const startMembers = new Set(start?.members);
+
+  const catalog: PageCatalog = {
+    ids: Object.keys(manifest.entries),
+    defaults: Object.fromEntries(
+      variants
+        .filter((item) => item.isDefault)
+        .map(({ entry }) => [entry.host, entry.id]),
+    ),
+    aliases: manifest.aliases,
+    bundles: Object.fromEntries(
+      bundles.map((bundle) => [bundle.name, bundle.members]),
+    ),
+  };
+  const startAddress =
+    startMembers.size > 0
+      ? buildAddress(normalizedBaseUrl, {
+          bundle: startName,
+          include: [],
+          exclude: [],
+        })
+      : "";
 
   const tagButtons = [
-    `<button type="button" class="tag-filter is-active" data-tag="" aria-pressed="true">All</button>`,
+    `<button type="button" class="tag-filter" data-tag="" aria-pressed="true">All</button>`,
     ...tags.map(
       (tag) =>
         `<button type="button" class="tag-filter" data-tag="${escapeHtml(tag)}" aria-pressed="false">${escapeHtml(tag)}</button>`,
     ),
-  ].join("\n        ");
+  ].join("\n          ");
 
-  const bundlesHtml =
-    bundles.length > 0
-      ? bundles
-          .map((bundle) => renderBundleCard(bundle, normalizedBaseUrl))
-          .join("\n")
-      : `<p class="empty-state">No bundles available.</p>`;
+  const startsHtml = [
+    ...bundles.map((bundle) =>
+      renderStart(
+        bundle.name,
+        bundle.description,
+        countFilters(bundle.members.length),
+        bundle.name === startName,
+      ),
+    ),
+    renderStart(
+      EMPTY_BUNDLE,
+      "Only the filters that you tick",
+      "",
+      startName === EMPTY_BUNDLE,
+    ),
+  ].join("\n");
 
   const variantsHtml =
     variants.length > 0
       ? variants
-          .map((item) => renderVariantCard(item, normalizedBaseUrl))
+          .map((item) =>
+            renderVariantCard(item, startMembers.has(item.entry.id)),
+          )
           .join("\n")
-      : `<p class="empty-state">No filter variants available.</p>`;
+      : `<p>No filters are available.</p>`;
 
   return `<!DOCTYPE html>
 <html lang="en" data-base-url="${escapeHtml(normalizedBaseUrl)}">
@@ -191,6 +207,7 @@ export function renderHtml(input: RenderCatalogInput): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>uBlock UX filters</title>
+  <meta name="description" content="Filter lists for uBlock Origin that change how websites look and behave.">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
 </head>
@@ -198,55 +215,84 @@ export function renderHtml(input: RenderCatalogInput): string {
   <header class="site-header">
     <div class="container">
       <h1>uBlock UX filters</h1>
-      <p class="subtitle">Modular uBlock Origin filter lists for cleaner web experiences.</p>
-      <p class="build-meta">Version <code>${escapeHtml(manifest.version)}</code> · Expires ${escapeHtml(manifest.expires)} · Generated ${escapeHtml(manifest.generatedAt)}</p>
+      <p>These filter lists change how websites look and behave, for example with a dark theme or without sign-in pop-ups. They work in <a href="https://github.com/gorhill/uBlock#ublock-origin">uBlock Origin</a>. Choose your filters, then add one address to uBlock Origin.</p>
+      <nav aria-label="Project">
+        <a href="${REPOSITORY_URL}">Code on GitHub</a>
+        <a href="${REPOSITORY_URL}/releases">Releases</a>
+        <a href="${REPOSITORY_URL}/blob/main/LICENSE">MIT License</a>
+      </nav>
     </div>
   </header>
 
   <main class="container">
-    <section aria-labelledby="bundles-heading">
-      <h2 id="bundles-heading">Bundles</h2>
-      <p class="section-intro">Subscribe to a curated bundle of filters in uBlock Origin.</p>
-      <div class="grid bundles-grid">
-        ${bundlesHtml}
+    <noscript><p class="notice">This page needs JavaScript to build an address. You can still use the address below, which has the ${escapeHtml(startName)} filters.</p></noscript>
+
+    <section aria-labelledby="choose-heading">
+      <h2 id="choose-heading">1. Choose filters</h2>
+      <fieldset class="starts">
+        <legend>Start with</legend>
+        ${startsHtml}
+      </fieldset>
+      <div class="catalog-controls" role="search">
+        <label for="catalog-search">Search filters</label>
+        <input id="catalog-search" type="search" placeholder="Site, name, or description" autocomplete="off">
+        <div class="tag-filters" role="group" aria-label="Show filters with tag">
+          ${tagButtons}
+        </div>
+        <p id="catalog-count" class="muted" aria-live="polite">Showing ${variants.length} of ${variants.length} filters</p>
+      </div>
+      <div class="grid">
+        ${variantsHtml}
       </div>
     </section>
 
-    <section aria-labelledby="catalog-heading">
-      <h2 id="catalog-heading">Filter catalog</h2>
-      <div class="catalog-controls">
-        <label class="search-label" for="catalog-search">Search filters</label>
-        <input id="catalog-search" class="search-input" type="search" placeholder="Search by host, variant, or description" autocomplete="off">
-        <div class="tag-filters" role="group" aria-label="Filter by tag">
-          ${tagButtons}
-        </div>
-        <p id="catalog-count" class="catalog-count" aria-live="polite">Showing ${variants.length} of ${variants.length} filters</p>
+    <section class="address-bar" aria-labelledby="address-heading">
+      <h2 id="address-heading">2. Copy your address</h2>
+      <p><span id="selected-count" aria-live="polite">${countFilters(startMembers.size)} selected</span> <span id="future-note" class="muted"></span></p>
+      <div class="field">
+        <input id="list-address" type="text" readonly aria-label="List address" value="${escapeHtml(startAddress)}">
+        <button type="button" id="copy-address" class="button">Copy</button>
       </div>
-      <div id="custom-list-bar" class="custom-list-bar" role="region" aria-label="Custom filter list">
-        <div class="custom-list-summary">
-          <h3 class="custom-list-title">Custom filter list</h3>
-          <p id="custom-selected-count" class="custom-selected-count" aria-live="polite">0 selected</p>
+      <p id="copy-status" role="status"></p>
+    </section>
+
+    <section aria-labelledby="add-heading">
+      <h2 id="add-heading">3. Add it to uBlock Origin</h2>
+      <ol>
+        <li>Open the uBlock Origin dashboard and select <strong>Filter lists</strong>.</li>
+        <li>At the end of the page, expand <strong>Custom</strong> and select <strong>Import...</strong>.</li>
+        <li>Paste the address and select <strong>Apply changes</strong>.</li>
+        <li>Reload the site that you want to change.</li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="manage-heading">
+      <h2 id="manage-heading">Manage a list</h2>
+      <h3>Change the filters</h3>
+      <form id="load-form">
+        <label for="load-address">Paste the address that you use now</label>
+        <div class="field">
+          <input id="load-address" type="text" inputmode="url" autocomplete="off" spellcheck="false" required>
+          <button type="submit" class="button">Load</button>
         </div>
-        <div class="custom-list-actions">
-          <button type="button" id="custom-copy-rules" class="button button-primary" disabled>Copy rules for My filters</button>
-          <a id="custom-subscribe-link" class="button button-secondary is-disabled" href="${escapeHtml(buildSubscribeHref("bundles/none", "uBlock UX filters: custom", normalizedBaseUrl))}" aria-disabled="true" tabindex="-1">Subscribe to custom list</a>
-          <button type="button" id="custom-copy-url" class="button button-secondary" disabled>Copy custom URL</button>
-          <button type="button" id="custom-clear" class="button button-secondary" disabled>Clear selection</button>
-        </div>
-      </div>
-      <div class="grid variants-grid" id="catalog-grid">
-        ${variantsHtml}
-      </div>
+        <p id="load-status" role="status"></p>
+      </form>
+      <p>A different selection has a different address. Import the new address in uBlock Origin, then remove the old one.</p>
+      <h3>Update</h3>
+      <p>uBlock Origin updates the list every ${escapeHtml(manifest.expires)}. To update it now, click the clock icon next to the list, then select <strong>Update now</strong>.</p>
+      <h3>Remove</h3>
+      <p>In <strong>Filter lists</strong>, click the trash icon next to the list, then select <strong>Apply changes</strong>.</p>
+      <h3>Keep a fixed version</h3>
+      <p>The addresses on this page always give the latest filters. Each <a href="${REPOSITORY_URL}/releases">release</a> has lists that never change.</p>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="container">
-      <p>Generated from <a href="manifest.json">manifest.json</a>.</p>
+      <p>Your choices are only in the address of this page. Version <code>${escapeHtml(manifest.version)}</code>. All filters as data: <a href="manifest.json">manifest.json</a>.</p>
     </div>
   </footer>
-
-  <div id="copy-status" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="application/json" id="catalog-data">${JSON.stringify(catalog).replaceAll("<", "\\u003c")}</script>
 </body>
 </html>
 `;
@@ -259,6 +305,7 @@ export function renderCss(): string {
   --surface: #f6f8fa;
   --surface-raised: #ffffff;
   --border: #d0d7de;
+  --control-border: #818b98;
   --text: #1f2328;
   --text-muted: #59636e;
   --accent: #0969da;
@@ -274,6 +321,7 @@ export function renderCss(): string {
     --surface: #161b22;
     --surface-raised: #1c2128;
     --border: #30363d;
+    --control-border: #656c76;
     --text: #e6edf3;
     --text-muted: #9198a1;
     --accent: #4493f8;
@@ -282,6 +330,11 @@ export function renderCss(): string {
     --focus: #58a6ff;
     --code-bg: #161b22;
   }
+}
+
+/* Keeps a focused control above the address bar. */
+html {
+  scroll-padding-bottom: 13rem;
 }
 
 *,
@@ -298,8 +351,43 @@ body {
   color: var(--text);
 }
 
+a {
+  color: var(--accent);
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+h2 {
+  font-size: 1.375rem;
+}
+
+h3 {
+  font-size: 1rem;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
 .container {
-  max-width: 72rem;
+  max-width: 64rem;
   margin: 0 auto;
   padding: 0 1.25rem;
 }
@@ -310,42 +398,106 @@ body {
   padding: 2rem 0;
 }
 
-.site-header h1 {
-  margin: 0 0 0.5rem;
-  font-size: 2rem;
-  line-height: 1.2;
+.site-header .container {
+  display: grid;
+  gap: 0.75rem;
 }
 
-.subtitle {
-  margin: 0 0 0.5rem;
-  color: var(--text-muted);
+.site-header p,
+main ol,
+main section > p {
+  max-width: 44rem;
 }
 
-.build-meta {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text-muted);
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
 }
 
-main {
-  padding: 2rem 0 3rem;
+main.container {
+  padding-block: 2rem 3rem;
   display: grid;
   gap: 2.5rem;
 }
 
-section h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.5rem;
+section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
 }
 
-.section-intro {
-  margin: 0 0 1rem;
+ol {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+p + h3,
+form + h3 {
+  margin-top: 0.75rem;
+}
+
+li + li {
+  margin-top: 0.375rem;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.starts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.starts legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.choice input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0.2rem 0 0;
+  accent-color: var(--accent);
+}
+
+.choice code {
+  font-weight: 400;
   color: var(--text-muted);
+}
+
+.starts .choice {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.choice:has(input[type="radio"]:checked),
+.card:has(input:checked) {
+  border-color: var(--accent);
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(19rem, 100%), 1fr));
+  align-items: start;
   gap: 1rem;
 }
 
@@ -353,9 +505,9 @@ section h2 {
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   background-color: var(--surface-raised);
-  padding: 1.25rem;
-  display: flex;
-  flex-direction: column;
+  padding: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -363,181 +515,89 @@ section h2 {
   display: none;
 }
 
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.75rem;
-}
-
-.card-header h3 {
-  margin: 0;
-  font-size: 1.125rem;
-}
-
-.card-meta {
-  margin: 0.25rem 0 0;
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
-
-.card-description {
-  margin: 0;
-}
-
-.badge-group,
-.tag-list {
+.tag-list,
+.tag-filters {
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem;
 }
 
-.badge,
 .tag {
-  display: inline-block;
   padding: 0.125rem 0.5rem;
   border-radius: 999px;
   font-size: 0.75rem;
-  font-weight: 600;
   border: 1px solid var(--border);
   background-color: var(--surface);
-  color: var(--text);
 }
 
-.badge-accent {
+.tag-default {
   background-color: var(--accent-subtle);
   border-color: var(--accent);
 }
 
-.card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: auto;
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.45rem 0.85rem;
-  border-radius: 0.375rem;
-  border: 1px solid var(--border);
-  font-size: 0.875rem;
-  font-weight: 600;
-  font-family: inherit;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.button-primary {
-  background-color: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-
-.button-secondary {
-  background-color: var(--surface);
-  color: var(--text);
-}
-
-.button:disabled,
-.button.is-disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.button.is-disabled {
-  pointer-events: none;
-}
-
-.custom-list-bar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  margin-bottom: 1.25rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background-color: var(--surface);
-}
-
-.custom-list-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.custom-list-title {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.custom-selected-count {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text-muted);
-}
-
-.custom-list-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.custom-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  user-select: none;
-}
-
-.custom-select-checkbox {
-  width: 1rem;
-  height: 1rem;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
 .catalog-controls {
   display: grid;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }
 
-.search-label {
+label {
   font-weight: 600;
-  font-size: 0.875rem;
 }
 
-.search-input {
+.starts label {
+  font-weight: 400;
+}
+
+input[type="search"],
+input[type="text"] {
   width: 100%;
-  max-width: 28rem;
+  min-width: 0;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 0.375rem;
   background-color: var(--surface-raised);
   color: var(--text);
   font: inherit;
 }
 
-.tag-filters {
+input[type="search"] {
+  max-width: 28rem;
+}
+
+.field {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem;
+  max-width: 44rem;
+  margin: 0.375rem 0;
+}
+
+.address-bar .field {
+  max-width: none;
+  margin-bottom: 0;
+}
+
+.button {
+  flex: none;
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--accent);
+  background-color: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .tag-filter {
   padding: 0.35rem 0.75rem;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background-color: var(--surface);
   color: var(--text);
   font: inherit;
@@ -545,16 +605,35 @@ section h2 {
   cursor: pointer;
 }
 
-.tag-filter.is-active {
+.tag-filter[aria-pressed="true"] {
   background-color: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
 }
 
-.catalog-count {
-  margin: 0;
-  font-size: 0.875rem;
-  color: var(--text-muted);
+.address-bar {
+  position: sticky;
+  bottom: 0;
+  gap: 0.25rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background-color: var(--surface);
+}
+
+.address-bar h2 {
+  font-size: 1.125rem;
+}
+
+/* A short window has no room for a fixed bar. */
+@media (max-height: 34rem) {
+  html {
+    scroll-padding-bottom: 0;
+  }
+
+  .address-bar {
+    position: static;
+  }
 }
 
 .asset-gallery {
@@ -597,19 +676,11 @@ section h2 {
   max-height: 20rem;
 }
 
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
 .site-footer {
   border-top: 1px solid var(--border);
   padding: 1.5rem 0;
   color: var(--text-muted);
   font-size: 0.875rem;
-}
-
-.site-footer a {
-  color: inherit;
 }
 
 .sr-only {
@@ -631,349 +702,13 @@ code {
 `;
 }
 
-export function renderAppJs(): string {
-  return `(() => {
-  const configuredBaseUrl = document.documentElement.dataset.baseUrl || "";
-
-  function resolveBaseUrl() {
-    return configuredBaseUrl || window.location.href;
-  }
-
-  function resolveAssetUrl(relativePath) {
-    return new URL(relativePath, resolveBaseUrl()).toString();
-  }
-
-  function updateSubscribeLinks() {
-    if (configuredBaseUrl) {
-      return;
-    }
-    const links = document.querySelectorAll("[data-subscribe-path]");
-    for (const link of links) {
-      const path = link.getAttribute("data-subscribe-path");
-      const title = link.getAttribute("data-subscribe-title") || "";
-      if (!path) continue;
-      const locationUrl = resolveAssetUrl(path);
-      link.setAttribute(
-        "href",
-        "abp:subscribe?location=" + encodeURIComponent(locationUrl) + "&title=" + encodeURIComponent(title),
-      );
-    }
-  }
-
-  function setupCopyButtons() {
-    const status = document.getElementById("copy-status");
-    const buttons = document.querySelectorAll("[data-copy-path]");
-    for (const button of buttons) {
-      button.addEventListener("click", async () => {
-        const path = button.getAttribute("data-copy-path");
-        if (!path || !navigator.clipboard || !navigator.clipboard.writeText) {
-          return;
-        }
-        const url = resolveAssetUrl(path);
-        try {
-          await navigator.clipboard.writeText(url);
-          const original = button.textContent;
-          button.textContent = "Copied";
-          if (status) {
-            status.textContent = "Copied URL for " + path;
-          }
-          window.setTimeout(() => {
-            button.textContent = original;
-          }, 1500);
-        } catch {
-          if (status) {
-            status.textContent = "Failed to copy URL";
-          }
-        }
-      });
-    }
-  }
-
-  function setupCatalogFilter() {
-    const searchInput = document.getElementById("catalog-search");
-    const countNode = document.getElementById("catalog-count");
-    const cards = Array.from(document.querySelectorAll(".variant-card"));
-    const tagButtons = Array.from(document.querySelectorAll(".tag-filter"));
-    const checkboxes = Array.from(document.querySelectorAll(".custom-select-checkbox"));
-    const selectedCountNode = document.getElementById("custom-selected-count");
-    const copyRulesButton = document.getElementById("custom-copy-rules");
-    const subscribeLink = document.getElementById("custom-subscribe-link");
-    const copyUrlButton = document.getElementById("custom-copy-url");
-    const clearButton = document.getElementById("custom-clear");
-    const status = document.getElementById("copy-status");
-    const cardById = new Map();
-    for (const card of cards) {
-      const entryId = card.getAttribute("data-entry-id");
-      if (entryId) {
-        cardById.set(entryId, card);
-      }
-    }
-    let activeTag = "";
-
-    function getSelectedIds() {
-      const ids = [];
-      for (const checkbox of checkboxes) {
-        if (!checkbox.checked) continue;
-        const entryId = checkbox.getAttribute("data-entry-id");
-        if (entryId) {
-          ids.push(entryId);
-        }
-      }
-      ids.sort((left, right) => left.localeCompare(right));
-      return ids;
-    }
-
-    function buildCustomPath(selectedIds) {
-      if (selectedIds.length === 0) {
-        return "bundles/none";
-      }
-      return "bundles/none?include=" + selectedIds.join(",");
-    }
-
-    function stripHeaderLines(rulesText) {
-      return rulesText
-        .replace(/^\\uFEFF/, "")
-        .replace(/\\r\\n?/g, "\\n")
-        .replace(
-          /^(?:\\[Adblock[^\\n]*\\]|!\\s*(?:Title|Expires|Version|Homepage):[^\\n]*)\\n/gim,
-          "",
-        )
-        .trim();
-    }
-
-    function buildCombinedRules(selectedIds) {
-      const sections = ["! Title: ublock-ux-filters (custom)"];
-      for (const entryId of selectedIds) {
-        const card = cardById.get(entryId);
-        if (!card || typeof card.querySelector !== "function") continue;
-        const codeNode = card.querySelector("pre code");
-        const raw = codeNode ? codeNode.textContent || "" : "";
-        const body = stripHeaderLines(raw);
-        if (body) {
-          sections.push(body);
-        }
-      }
-      return sections.join("\\n") + "\\n";
-    }
-
-    function updateCustomListUi() {
-      const selectedIds = getSelectedIds();
-      const hasSelection = selectedIds.length > 0;
-      if (selectedCountNode) {
-        selectedCountNode.textContent = selectedIds.length + " selected";
-      }
-      if (copyRulesButton) {
-        copyRulesButton.disabled = !hasSelection;
-      }
-      if (copyUrlButton) {
-        copyUrlButton.disabled = !hasSelection;
-      }
-      if (clearButton) {
-        clearButton.disabled = !hasSelection;
-      }
-      if (subscribeLink) {
-        const customPath = buildCustomPath(selectedIds);
-        const locationUrl = resolveAssetUrl(customPath);
-        subscribeLink.setAttribute(
-          "href",
-          "abp:subscribe?location=" + encodeURIComponent(locationUrl) + "&title=" + encodeURIComponent("uBlock UX filters: custom"),
-        );
-        subscribeLink.classList.toggle("is-disabled", !hasSelection);
-        if (hasSelection) {
-          subscribeLink.removeAttribute("aria-disabled");
-          subscribeLink.removeAttribute("tabindex");
-        } else {
-          subscribeLink.setAttribute("aria-disabled", "true");
-          subscribeLink.setAttribute("tabindex", "-1");
-        }
-      }
-    }
-
-    function setActiveTagButton(targetButton) {
-      activeTag = targetButton ? targetButton.getAttribute("data-tag") || "" : "";
-      for (const candidate of tagButtons) {
-        const isCurrent = candidate === targetButton;
-        candidate.classList.toggle("is-active", isCurrent);
-        candidate.setAttribute("aria-pressed", isCurrent ? "true" : "false");
-      }
-    }
-
-    function applyFilter() {
-      const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
-      let visible = 0;
-      for (const card of cards) {
-        const searchText = card.getAttribute("data-search") || "";
-        const tagsRaw = card.getAttribute("data-tags") || "";
-        const cardTags = tagsRaw ? tagsRaw.split(",") : [];
-        const matchesQuery = !query || searchText.includes(query);
-        const matchesTag = !activeTag || cardTags.includes(activeTag);
-        const show = matchesQuery && matchesTag;
-        card.hidden = !show;
-        if (show) visible += 1;
-      }
-      if (countNode) {
-        countNode.textContent = "Showing " + visible + " of " + cards.length + " filters";
-      }
-    }
-
-    function syncUrl() {
-      if (
-        window.location.protocol === "file:" ||
-        !window.history ||
-        typeof window.history.replaceState !== "function"
-      ) {
-        return;
-      }
-      const params = new URLSearchParams(window.location.search || "");
-      const query = searchInput ? searchInput.value.trim() : "";
-      if (query) {
-        params.set("q", query);
-      } else {
-        params.delete("q");
-      }
-      if (activeTag) {
-        params.set("tag", activeTag);
-      } else {
-        params.delete("tag");
-      }
-      const selectedIds = getSelectedIds();
-      if (selectedIds.length > 0) {
-        params.set("include", selectedIds.join(","));
-      } else {
-        params.delete("include");
-      }
-      const search = params.toString();
-      const pathname = window.location.pathname || "/";
-      const hash = window.location.hash || "";
-      const nextUrl = pathname + (search ? "?" + search : "") + hash;
-      window.history.replaceState(null, "", nextUrl);
-    }
-
-    function applyFromUrl() {
-      const params = new URLSearchParams(window.location.search || "");
-      if (searchInput) {
-        const q = params.get("q");
-        searchInput.value = q !== null ? q : "";
-      }
-      const tagParam = params.get("tag") || "";
-      const matched = tagParam
-        ? tagButtons.find((button) => button.getAttribute("data-tag") === tagParam) || null
-        : null;
-      const fallback = tagButtons.find((button) => (button.getAttribute("data-tag") || "") === "") || null;
-      setActiveTagButton(matched || fallback);
-      const includeRaw = params.get("include") || "";
-      const includeSet = new Set(
-        includeRaw
-          .split(",")
-          .map((part) => part.trim())
-          .filter(Boolean),
-      );
-      for (const checkbox of checkboxes) {
-        const entryId = checkbox.getAttribute("data-entry-id") || "";
-        checkbox.checked = Boolean(entryId && includeSet.has(entryId));
-      }
-      updateCustomListUi();
-      applyFilter();
-    }
-
-    if (searchInput) {
-      searchInput.addEventListener("input", () => {
-        applyFilter();
-        syncUrl();
-      });
-    }
-
-    for (const button of tagButtons) {
-      button.addEventListener("click", () => {
-        setActiveTagButton(button);
-        applyFilter();
-        syncUrl();
-      });
-    }
-
-    for (const checkbox of checkboxes) {
-      checkbox.addEventListener("change", () => {
-        updateCustomListUi();
-        syncUrl();
-      });
-    }
-
-    if (clearButton) {
-      clearButton.addEventListener("click", () => {
-        for (const checkbox of checkboxes) {
-          checkbox.checked = false;
-        }
-        updateCustomListUi();
-        syncUrl();
-      });
-    }
-
-    if (subscribeLink) {
-      subscribeLink.addEventListener("click", (event) => {
-        if (subscribeLink.getAttribute("aria-disabled") === "true" && event && typeof event.preventDefault === "function") {
-          event.preventDefault();
-        }
-      });
-    }
-
-    if (copyUrlButton) {
-      copyUrlButton.addEventListener("click", async () => {
-        const selectedIds = getSelectedIds();
-        if (selectedIds.length === 0 || !navigator.clipboard || !navigator.clipboard.writeText) {
-          return;
-        }
-        const url = resolveAssetUrl(buildCustomPath(selectedIds));
-        try {
-          await navigator.clipboard.writeText(url);
-          const original = copyUrlButton.textContent;
-          copyUrlButton.textContent = "Copied";
-          if (status) {
-            status.textContent = "Copied custom list URL";
-          }
-          window.setTimeout(() => {
-            copyUrlButton.textContent = original;
-          }, 1500);
-        } catch {
-          if (status) {
-            status.textContent = "Failed to copy custom list URL";
-          }
-        }
-      });
-    }
-
-    if (copyRulesButton) {
-      copyRulesButton.addEventListener("click", async () => {
-        const selectedIds = getSelectedIds();
-        if (selectedIds.length === 0 || !navigator.clipboard || !navigator.clipboard.writeText) {
-          return;
-        }
-        const rules = buildCombinedRules(selectedIds);
-        try {
-          await navigator.clipboard.writeText(rules);
-          const original = copyRulesButton.textContent;
-          copyRulesButton.textContent = "Copied";
-          if (status) {
-            status.textContent =
-              "Copied rules for " + selectedIds.length + (selectedIds.length === 1 ? " filter" : " filters");
-          }
-          window.setTimeout(() => {
-            copyRulesButton.textContent = original;
-          }, 1500);
-        } catch {
-          if (status) {
-            status.textContent = "Failed to copy rules";
-          }
-        }
-      });
-    }
-
-    applyFromUrl();
-    window.addEventListener("popstate", applyFromUrl);
-  }
-
-  updateSubscribeLinks();
-  setupCopyButtons();
-  setupCatalogFilter();
-})();
-`;
+export async function renderAppJs(): Promise<string> {
+  const result = await Bun.build({
+    entrypoints: [join(import.meta.dir, "app.ts")],
+    target: "browser",
+    format: "iife",
+  });
+  const [output] = result.outputs;
+  if (!output) throw new Error("The page script has no output.");
+  return output.text();
 }

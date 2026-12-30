@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
 import { compileWorkspace } from "@ubdf/builder/compiler";
-import type { HostMeta } from "@ubdf/schema";
+import { parseHostMeta } from "@ubdf/schema";
 import { createLocalWebHandler } from "../../web/src/index.ts";
 import { CANARY_RULE } from "./canary.ts";
 import type { CaptureDependencies, PreviewDependencies } from "./cli.ts";
@@ -139,7 +139,7 @@ describe("parsePreviewArgs", () => {
 });
 
 describe("resolveVariantName", () => {
-  const baseMeta: HostMeta = {
+  const baseMetaInput = {
     host: "example.com",
     display_name: "Example",
     allowed_domains: ["example.com"],
@@ -150,35 +150,47 @@ describe("resolveVariantName", () => {
   };
 
   test("returns requested variant when present", () => {
-    expect(resolveVariantName(baseMeta, "beta")).toBe("beta");
+    expect<string>(
+      resolveVariantName(parseHostMeta(baseMetaInput, "example.com"), "beta"),
+    ).toBe("beta");
   });
 
   test("throws when requested variant does not exist", () => {
-    expect(() => resolveVariantName(baseMeta, "gamma")).toThrow(
+    expect(() =>
+      resolveVariantName(parseHostMeta(baseMetaInput, "example.com"), "gamma"),
+    ).toThrow(
       /Unknown variant 'gamma' for host 'example\.com'\. Available variants: alpha, beta/,
     );
   });
 
   test("falls back to default_variant when omitted", () => {
-    expect(resolveVariantName({ ...baseMeta, default_variant: "alpha" })).toBe(
-      "alpha",
-    );
+    expect<string>(
+      resolveVariantName(
+        parseHostMeta(
+          { ...baseMetaInput, default_variant: "alpha" },
+          "example.com",
+        ),
+      ),
+    ).toBe("alpha");
   });
 
   test("falls back to sole variant when default_variant is omitted", () => {
-    const singleVariantMeta: HostMeta = {
-      ...baseMeta,
-      variants: {
-        only: { file: "only.ubo", description: "Only", tags: [] },
+    const singleVariantMeta = parseHostMeta(
+      {
+        ...baseMetaInput,
+        variants: {
+          only: { file: "only.ubo", description: "Only", tags: [] },
+        },
       },
-    };
-    expect(resolveVariantName(singleVariantMeta)).toBe("only");
+      "example.com",
+    );
+    expect<string>(resolveVariantName(singleVariantMeta)).toBe("only");
   });
 
   test("throws when multiple variants exist and no default_variant is set", () => {
-    expect(() => resolveVariantName(baseMeta)).toThrow(
-      /has multiple variants \(alpha, beta\) and no default_variant/,
-    );
+    expect(() =>
+      resolveVariantName(parseHostMeta(baseMetaInput, "example.com")),
+    ).toThrow(/has multiple variants \(alpha, beta\) and no default_variant/);
   });
 });
 
@@ -216,7 +228,7 @@ label = "hn-algolia"
     const config = loadPreviewConfig(rootDir, "news.ycombinator.com");
     expect(config.host).toBe("news.ycombinator.com");
     expect(config.variant).toBe("dark-mode");
-    expect(config.targets.map((target) => target.url)).toEqual([
+    expect<string[]>(config.targets.map((target) => target.url)).toEqual([
       "https://news.ycombinator.com/",
       "https://hn.algolia.com/",
     ]);

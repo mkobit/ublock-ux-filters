@@ -8,7 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import type { HostMeta } from "@ubdf/schema";
-import { parseHostMeta } from "@ubdf/schema";
+import { filterIdParts, parseHostMeta, parseVariantName } from "@ubdf/schema";
 import {
   compiledFilterPath,
   getTransitiveVariantIds,
@@ -341,9 +341,9 @@ function validateHostAndVariantFilter(
   if (
     hostMeta &&
     variant !== undefined &&
-    !Object.hasOwn(hostMeta.variants, variant)
+    ![...hostMeta.variants.keys()].some((name) => name === variant)
   ) {
-    const available = Object.keys(hostMeta.variants).join(", ");
+    const available = [...hostMeta.variants.keys()].join(", ");
     throw new Error(
       `Unknown variant '${variant}' for host '${host}'. Available variants: ${available}`,
     );
@@ -389,7 +389,7 @@ export async function selectCapturePlan(
       const variants =
         variant !== undefined
           ? [variant]
-          : Object.keys(hostMeta.variants).sort();
+          : [...hostMeta.variants.keys()].sort();
       for (const currentVariant of variants) {
         addTargetPlansForVariant(
           plans,
@@ -451,10 +451,14 @@ export async function selectCapturePlan(
         const variantNames =
           variant !== undefined
             ? [variant]
-            : Object.keys(headMeta.variants).sort();
+            : [...headMeta.variants.keys()].sort();
 
         for (const currentVariant of variantNames) {
-          const variantMeta = headMeta.variants[currentVariant];
+          const parsedVariant = parseVariantName(currentVariant);
+          const variantMeta =
+            parsedVariant === null
+              ? undefined
+              : headMeta.variants.get(parsedVariant);
           if (!variantMeta) {
             continue;
           }
@@ -477,14 +481,9 @@ export async function selectCapturePlan(
             getHeadHostMeta,
           );
           const uboChanged = transitiveIds.some((id) => {
-            const sepIdx = id.indexOf("/");
-            if (sepIdx <= 0) {
-              return false;
-            }
-            const depHost = id.slice(0, sepIdx);
-            const depVariant = id.slice(sepIdx + 1);
+            const { host: depHost, variant: depVariant } = filterIdParts(id);
             const depFile =
-              getHeadHostMeta(depHost)?.variants[depVariant]?.file;
+              getHeadHostMeta(depHost)?.variants.get(depVariant)?.file;
             return (
               depFile !== undefined &&
               (diff.changedUboFilesByHost.get(depHost)?.has(depFile) ?? false)
@@ -514,16 +513,13 @@ export async function selectCapturePlan(
           const headLabels = new Set(
             headMeta.preview.targets.map((target) => target.label),
           );
-          const baseVariants = Object.keys(baseMeta.variants).sort();
+          const baseVariants = [...baseMeta.variants.keys()].sort();
 
           for (const baseVariant of baseVariants) {
             if (variant !== undefined && baseVariant !== variant) {
               continue;
             }
-            const variantRemoved = !Object.hasOwn(
-              headMeta.variants,
-              baseVariant,
-            );
+            const variantRemoved = !headMeta.variants.has(baseVariant);
             for (const baseTarget of baseMeta.preview.targets) {
               if (variantRemoved || !headLabels.has(baseTarget.label)) {
                 plans.push({
@@ -538,7 +534,7 @@ export async function selectCapturePlan(
           }
         }
       } else if (tomlChanged && baseMeta?.preview) {
-        const baseVariants = Object.keys(baseMeta.variants).sort();
+        const baseVariants = [...baseMeta.variants.keys()].sort();
         for (const baseVariant of baseVariants) {
           if (variant !== undefined && baseVariant !== variant) {
             continue;

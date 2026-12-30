@@ -2,8 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CompiledManifest } from "@ubdf/builder/compiler";
-import type { HostMeta } from "@ubdf/schema";
+import { parseHostMeta } from "@ubdf/schema";
 import {
   compiledFilterPath,
   getTransitiveVariantIds,
@@ -31,7 +30,7 @@ afterEach(() => {
 
 async function writeManifestFixture(root: string): Promise<string> {
   const distDir = join(root, "dist");
-  const manifest: CompiledManifest = {
+  const manifest = {
     version: "abc1234",
     generatedAt: "2026-01-01T00:00:00.000Z",
     expires: "1 day",
@@ -158,14 +157,14 @@ describe("getTransitiveVariantIds", () => {
     const root = makeTempDir();
     const distDir = await writeManifestFixture(root);
 
-    expect(
+    expect<string[]>(
       getTransitiveVariantIds(distDir, "app.example", "dark", () => undefined),
     ).toEqual(["base.example/core", "app.example/dark"]);
   });
 
   test("walks host metadata when manifest is absent and terminates on cycles", () => {
     const root = makeTempDir();
-    const metas: Record<string, HostMeta> = {
+    const metas: Record<string, unknown> = {
       "one.example": {
         host: "one.example",
         display_name: "One",
@@ -198,8 +197,11 @@ describe("getTransitiveVariantIds", () => {
       join(root, "no-dist"),
       "one.example",
       "a",
-      (hostName) => metas[hostName],
+      (hostName) =>
+        metas[hostName] === undefined
+          ? undefined
+          : parseHostMeta(metas[hostName], hostName),
     );
-    expect(ids).toEqual(["one.example/a", "two.example/b"]);
+    expect<string[]>(ids).toEqual(["one.example/a", "two.example/b"]);
   });
 });

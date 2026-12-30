@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HostMeta } from "@ubdf/schema";
+import { parseHostMeta } from "@ubdf/schema";
 import { loadPreviewConfig, resolveVariantName } from "./config.ts";
 
 const tempDirs: string[] = [];
@@ -22,7 +22,7 @@ afterEach(() => {
   }
 });
 
-const baseHost: HostMeta = {
+const baseHostInput = {
   host: "example.com",
   display_name: "Example",
   allowed_domains: ["example.com"],
@@ -42,40 +42,58 @@ const baseHost: HostMeta = {
 
 describe("resolveVariantName", () => {
   test("returns the requested variant when present", () => {
-    expect(resolveVariantName(baseHost, "dark")).toBe("dark");
+    expect<string>(
+      resolveVariantName(parseHostMeta(baseHostInput, "example.com"), "dark"),
+    ).toBe("dark");
   });
 
   test("throws when requested variant does not exist or is an inherited property", () => {
-    expect(() => resolveVariantName(baseHost, "missing")).toThrow(
-      /Unknown variant 'missing'/,
-    );
-    expect(() => resolveVariantName(baseHost, "constructor")).toThrow(
-      /Unknown variant 'constructor'/,
-    );
+    expect(() =>
+      resolveVariantName(
+        parseHostMeta(baseHostInput, "example.com"),
+        "missing",
+      ),
+    ).toThrow(/Unknown variant 'missing'/);
+    expect(() =>
+      resolveVariantName(
+        parseHostMeta(baseHostInput, "example.com"),
+        "constructor",
+      ),
+    ).toThrow(/Unknown variant 'constructor'/);
   });
 
   test("returns default_variant when no variant is requested", () => {
-    expect(resolveVariantName({ ...baseHost, default_variant: "clean" })).toBe(
-      "clean",
-    );
+    expect<string>(
+      resolveVariantName(
+        parseHostMeta(
+          { ...baseHostInput, default_variant: "clean" },
+          "example.com",
+        ),
+      ),
+    ).toBe("clean");
   });
 
   test("falls back to the sole variant when default_variant is omitted", () => {
-    const singleVariant: HostMeta = {
-      ...baseHost,
-      variants: {
-        only: {
-          file: "only.ubo",
-          description: "Only variant",
-          tags: ["ux"],
+    const singleVariant = parseHostMeta(
+      {
+        ...baseHostInput,
+        variants: {
+          only: {
+            file: "only.ubo",
+            description: "Only variant",
+            tags: ["ux"],
+          },
         },
       },
-    };
-    expect(resolveVariantName(singleVariant)).toBe("only");
+      "example.com",
+    );
+    expect<string>(resolveVariantName(singleVariant)).toBe("only");
   });
 
   test("throws when multiple variants exist without default_variant", () => {
-    expect(() => resolveVariantName(baseHost)).toThrow(/no default_variant/);
+    expect(() =>
+      resolveVariantName(parseHostMeta(baseHostInput, "example.com")),
+    ).toThrow(/no default_variant/);
   });
 });
 
@@ -106,7 +124,7 @@ wait_for = "main"
     );
 
     const config = loadPreviewConfig(root, "example.com");
-    expect(config).toEqual({
+    expect<unknown>(config).toEqual({
       host: "example.com",
       variant: "clean",
       targets: [

@@ -18,12 +18,23 @@ import {
   resolve,
   sep,
 } from "node:path";
-import type { BundleMeta, CanonicalFilterId, HostMeta } from "@ubdf/schema";
+import type {
+  BundleMeta,
+  BundleName,
+  FilterId,
+  Host,
+  HostMeta,
+  Tag,
+  VariantMeta,
+  VariantName,
+} from "@ubdf/schema";
 import {
+  filterId,
+  formatFilterName,
   parseBundleMeta,
+  parseHost,
   parseHostMeta,
   selectFilters,
-  splitFilterToken,
   stripFragmentHeaders,
 } from "@ubdf/schema";
 
@@ -85,22 +96,22 @@ class BuildLockError extends Error {
 }
 
 export interface CompiledEntry {
-  id: CanonicalFilterId;
-  host: string;
-  variant: string;
+  id: FilterId;
+  host: Host;
+  variant: VariantName;
   description: string;
-  tags: string[];
-  resolvedIncludes: CanonicalFilterId[];
+  tags: Tag[];
+  resolvedIncludes: FilterId[];
   fragmentPath: string;
   ruleCount: number;
   sha256: string;
 }
 
 interface CompiledBundle {
-  name: string;
+  name: BundleName;
   description: string;
   path: string;
-  members: CanonicalFilterId[];
+  members: FilterId[];
 }
 
 interface IncrementalCache {
@@ -119,8 +130,8 @@ export interface CompiledManifest {
     { displayName: string; defaultVariant?: string; variants: string[] }
   >;
   bundles: Record<string, CompiledBundle>;
-  aliases: Record<string, CanonicalFilterId>;
-  entries: Partial<Record<CanonicalFilterId, CompiledEntry>>;
+  aliases: Record<string, FilterId>;
+  entries: Partial<Record<FilterId, CompiledEntry>>;
 }
 
 async function status(path: string) {
@@ -323,12 +334,12 @@ async function readFragment(
   root: string,
   hostDir: string,
   meta: HostMeta,
-  variant: string,
+  variant: VariantName,
+  description: VariantMeta,
   adapter: FilterParserAdapter,
   cache?: IncrementalCache,
   previousEntries?: Record<string, unknown>,
 ) {
-  const description = meta.variants[variant]!;
   const file = join(hostDir, description.file);
   const raw = await readText(root, file);
   const content = normalizeFragment(raw);
@@ -359,13 +370,14 @@ async function readHost(
 ) {
   const { meta } = await readHostMeta(root, hostDir);
   const fragments = [];
-  for (const variant of Object.keys(meta.variants).sort()) {
+  for (const [variant, description] of meta.variants) {
     fragments.push(
       await readFragment(
         root,
         hostDir,
         meta,
         variant,
+        description,
         adapter,
         cache,
         previousEntries,
@@ -455,7 +467,7 @@ async function validateHostPackageFiles(
   }
 
   const declared = new Set(
-    Object.values(meta.variants).map((variant) => variant.file),
+    [...meta.variants.values()].map((variant) => variant.file),
   );
   const found = await collectUboFiles(root, hostDir, hostDir);
   for (const relPath of found) {
@@ -475,8 +487,7 @@ export async function lintWorkspace(
 ) {
   const root = await realpath(rootDir);
   if (onlyHost !== undefined) {
-    const token = splitFilterToken(onlyHost);
-    if (token === null || token.variant !== undefined) {
+    if (parseHost(onlyHost) === null) {
       throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
     }
   }
@@ -489,15 +500,14 @@ export async function lintWorkspace(
     throw new FilterBuildError("INVALID_META", `Unknown host: ${onlyHost}`);
   }
 
-  const hosts = new Map<string, HostMeta>();
-  const entries = new Map<CanonicalFilterId, CompiledEntry>();
+  const hosts = new Map<Host, HostMeta>();
+  const entries = new Map<FilterId, CompiledEntry>();
   for (const { hostDir, meta } of packages) {
     if (onlyHost === undefined || meta.host === onlyHost) {
       await validateHostPackageFiles(root, hostDir, meta);
     }
     hosts.set(meta.host, meta);
-    for (const variant of Object.keys(meta.variants).sort()) {
-      const description = meta.variants[variant]!;
+    for (const [variant, description] of meta.variants) {
       const id = filterId(meta.host, variant);
       entries.set(id, {
         id,
@@ -527,7 +537,7 @@ export async function lintWorkspace(
 
   const reports: LintReport[] = [];
   for (const { hostDir, meta } of packages) {
-    for (const variant of Object.keys(meta.variants).sort()) {
+    for (const [variant, description] of meta.variants) {
       const id = filterId(meta.host, variant);
       if (!relevant.has(id)) continue;
       const fragment = await readFragment(
@@ -535,6 +545,7 @@ export async function lintWorkspace(
         hostDir,
         meta,
         variant,
+        description,
         adapter,
       );
       reports.push(fragment.report);
@@ -566,26 +577,13 @@ export async function lintWorkspace(
   }
 }
 
-function filterId(host: string, variant: string): CanonicalFilterId {
-  return `${host}/${variant}`;
-}
-
 function compileAliases(
   hosts: HostMeta[],
-  entries: Map<CanonicalFilterId, CompiledEntry>,
+  entries: Map<FilterId, CompiledEntry>,
 ) {
-  const aliases = new Map<string, CanonicalFilterId>();
+  const aliases = new Map<FilterId, FilterId>();
   for (const host of hosts) {
-    const declared = Object.entries(host.aliases ?? {}).sort(
-      ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
-    );
-    for (const [key, value] of declared) {
-      const source = key.includes("/")
-        ? (key as CanonicalFilterId)
-        : filterId(host.host, key);
-      const target = value.includes("/")
-        ? (value as CanonicalFilterId)
-        : filterId(host.host, value);
+    for (const [source, target] of host.aliases ?? []) {
       if (entries.has(source) || aliases.has(source) || !entries.has(target)) {
         throw new FilterBuildError(
           "ALIAS_CONFLICT",
@@ -599,12 +597,12 @@ function compileAliases(
 }
 
 export function orderEntries(
-  members: CanonicalFilterId[],
-  entries: Map<CanonicalFilterId, Pick<CompiledEntry, "resolvedIncludes">>,
+  members: FilterId[],
+  entries: Map<FilterId, Pick<CompiledEntry, "resolvedIncludes">>,
 ) {
-  const ordered = new Set<CanonicalFilterId>();
-  const active = new Set<CanonicalFilterId>();
-  function visit(id: CanonicalFilterId) {
+  const ordered = new Set<FilterId>();
+  const active = new Set<FilterId>();
+  function visit(id: FilterId) {
     if (ordered.has(id)) return;
     if (active.has(id)) {
       throw new FilterBuildError(
@@ -626,19 +624,19 @@ export function orderEntries(
 }
 
 export function composeFragments(
-  ids: CanonicalFilterId[],
-  readFragment: (id: CanonicalFilterId) => string,
+  ids: FilterId[],
+  readFragment: (id: FilterId) => string,
 ): string {
   return ids.map((id) => stripFragmentHeaders(readFragment(id))).join("");
 }
 
 function selectMembers(
   bundle: BundleMeta,
-  hosts: Map<string, HostMeta>,
-  entries: Map<CanonicalFilterId, CompiledEntry>,
-  aliases: Map<string, CanonicalFilterId>,
-): CanonicalFilterId[] {
-  const defaults = new Map<string, string>();
+  hosts: Map<Host, HostMeta>,
+  entries: Map<FilterId, CompiledEntry>,
+  aliases: Map<FilterId, FilterId>,
+): FilterId[] {
+  const defaults = new Map<Host, FilterId>();
   for (const { host, default_variant: variant } of hosts.values()) {
     if (variant !== undefined) defaults.set(host, filterId(host, variant));
   }
@@ -659,10 +657,10 @@ function selectMembers(
   if (unknown.length > 0) {
     throw new FilterBuildError(
       "INVALID_BUNDLE",
-      `Bundle ${bundle.name} references unknown filter ${unknown.join(", ")}`,
+      `Bundle ${bundle.name} references unknown filter ${unknown.map(formatFilterName).join(", ")}`,
     );
   }
-  return ids as CanonicalFilterId[];
+  return ids;
 }
 
 const reservedPaths = [
@@ -1030,8 +1028,7 @@ export async function compileWorkspace(
 ) {
   const root = await realpath(options.rootDir);
   if (onlyHost !== undefined) {
-    const token = splitFilterToken(onlyHost);
-    if (token === null || token.variant !== undefined) {
+    if (parseHost(onlyHost) === null) {
       throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
     }
   }
@@ -1055,8 +1052,8 @@ export async function compileWorkspace(
         : undefined;
     const previousEntries =
       cache === undefined ? undefined : await outputEntries(destination);
-    const hosts = new Map<string, HostMeta>();
-    const entries = new Map<CanonicalFilterId, CompiledEntry>();
+    const hosts = new Map<Host, HostMeta>();
+    const entries = new Map<FilterId, CompiledEntry>();
     const files = new Map<string, string>();
     const packages = await readHostMetas(root);
     if (
@@ -1067,8 +1064,7 @@ export async function compileWorkspace(
     }
     for (const { meta } of packages) {
       hosts.set(meta.host, meta);
-      for (const variant of Object.keys(meta.variants).sort()) {
-        const description = meta.variants[variant]!;
+      for (const [variant, description] of meta.variants) {
         const id = filterId(meta.host, variant);
         entries.set(id, {
           id,
@@ -1093,10 +1089,10 @@ export async function compileWorkspace(
       .filter((entry) => onlyHost === undefined || entry.host === onlyHost)
       .map((entry) => entry.id);
     const relevant = new Set(orderEntries(requested, entries));
-    const reports = new Map<CanonicalFilterId, LintReport>();
+    const reports = new Map<FilterId, LintReport>();
     const cacheVariants: IncrementalCache["variants"] = {};
     for (const { hostDir, meta } of packages) {
-      for (const variant of Object.keys(meta.variants).sort()) {
+      for (const [variant, description] of meta.variants) {
         const id = filterId(meta.host, variant);
         if (!relevant.has(id)) continue;
         const fragment = await readFragment(
@@ -1104,6 +1100,7 @@ export async function compileWorkspace(
           hostDir,
           meta,
           variant,
+          description,
           adapter,
           cache,
           previousEntries,
@@ -1179,7 +1176,7 @@ export async function compileWorkspace(
       expires,
       hosts: Object.fromEntries(
         packages.flatMap(({ meta }) => {
-          const variants = Object.keys(meta.variants)
+          const variants = [...meta.variants.keys()]
             .sort()
             .filter((variant) => entries.has(filterId(meta.host, variant)));
           if (variants.length === 0) return [];

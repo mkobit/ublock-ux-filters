@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { filterIdParts } from "@ubdf/schema";
 import { CANARY_RULE, startPreviewGate } from "./canary.ts";
 import type {
   CaptureRunnerDependencies,
@@ -379,7 +380,7 @@ async function selectPreview(
     await buildFilters(rootDir);
     const { rules, ids } = await loadListRules(distDir, args.list);
     // One page for each site keeps the number of tabs small.
-    const hosts = new Set(ids.map((id) => id.split("/", 1)[0] ?? id));
+    const hosts = new Set(ids.map((id) => filterIdParts(id).host));
     const urls = [...hosts].flatMap(
       (host) => firstPreviewUrl(rootDir, host) ?? [],
     );

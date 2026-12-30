@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { selectFilters } from "../../schema/src/index.ts";
 import type { PageCatalog } from "./address.ts";
 import {
   buildAddress,
   loadSelection,
   namesFor,
   parseAddress,
+  selectAddressFilters,
 } from "./address.ts";
 import type { BuildManifest, VariantCatalogItem } from "./render.ts";
 import { renderAppJs, renderHtml } from "./render.ts";
@@ -48,17 +48,13 @@ describe("list addresses", () => {
         );
         const names = (key: string) =>
           url.searchParams.get(key)?.split(",") ?? [];
-        const served = selectFilters(
-          {
-            ids: new Set(ids),
-            defaults: new Map(Object.entries(defaults)),
-            aliases: new Map(),
-          },
+        const served = selectAddressFilters(
+          { ids, defaults, aliases: {} },
           bundles[bundle] ?? [],
           names("include"),
           names("exclude"),
         );
-        expect(served).toEqual({ ids: chosen, unknown: [] });
+        expect<unknown>(served).toEqual({ ids: chosen, unknown: [] });
         expect(parseAddress(catalog, url.href)).toEqual({
           bundle,
           ...served,

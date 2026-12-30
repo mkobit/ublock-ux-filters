@@ -2,7 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { CompiledEntry, CompiledManifest } from "@ubdf/builder/compiler";
 import { composeFragments, orderEntries } from "@ubdf/builder/compiler";
-import type { CanonicalFilterId, HostMeta } from "@ubdf/schema";
+import type { FilterId, HostMeta } from "@ubdf/schema";
+import {
+  filterId,
+  filterIdParts,
+  parseFilterId,
+  parseHost,
+  parseVariantName,
+} from "@ubdf/schema";
 import { createLocalWebHandler } from "../../web/src/index.ts";
 
 export function compiledFilterPath(
@@ -23,11 +30,11 @@ function readCompiledManifest(distDir: string): CompiledManifest | undefined {
 
 function buildEntriesMap(
   manifest: CompiledManifest,
-): Map<CanonicalFilterId, CompiledEntry> {
-  const entries = new Map<CanonicalFilterId, CompiledEntry>();
-  for (const [id, entry] of Object.entries(manifest.entries)) {
+): Map<FilterId, CompiledEntry> {
+  const entries = new Map<FilterId, CompiledEntry>();
+  for (const entry of Object.values(manifest.entries)) {
     if (entry !== undefined) {
-      entries.set(id as CanonicalFilterId, entry);
+      entries.set(entry.id, entry);
     }
   }
   return entries;
@@ -45,7 +52,12 @@ function tryComposeFromDist(
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
     const entries = buildEntriesMap(manifest);
-    const id: CanonicalFilterId = `${host}/${variant}`;
+    const parsedHost = parseHost(host);
+    const parsedVariant = parseVariantName(variant);
+    if (parsedHost === null || parsedVariant === null) {
+      throw new Error(`Invalid filter: ${host}/${variant}`);
+    }
+    const id = filterId(parsedHost, parsedVariant);
     if (!entries.has(id)) {
       return {
         ok: false,
@@ -53,7 +65,7 @@ function tryComposeFromDist(
       };
     }
     const orderedIds = orderEntries([id], entries);
-    const fragments = new Map<CanonicalFilterId, string>();
+    const fragments = new Map<FilterId, string>();
     for (const resolvedId of orderedIds) {
       const entry = entries.get(resolvedId);
       if (!entry) {
@@ -108,7 +120,7 @@ export function loadComposedVariantRules(
 export async function loadListRules(
   distDir: string,
   address: string,
-): Promise<{ rules: string; ids: string[] }> {
+): Promise<{ rules: string; ids: FilterId[] }> {
   const list = address.slice(address.lastIndexOf("/bundles/") + 1);
   const url = new URL(
     list.startsWith("bundles/") ? list : `bundles/${list}`,
@@ -120,7 +132,10 @@ export async function loadListRules(
     throw new Error(`Cannot load the list '${address}': ${rules.trim()}`);
   }
   const included = rules.match(/^! Included: (.+)$/m)?.[1] ?? "";
-  return { rules, ids: included.split(", ").filter(Boolean) };
+  return {
+    rules,
+    ids: included.split(", ").flatMap((name) => parseFilterId(name) ?? []),
+  };
 }
 
 /**
@@ -158,8 +173,13 @@ export function getTransitiveVariantIds(
   host: string,
   variant: string,
   loadHostMeta: (hostName: string) => HostMeta | undefined,
-): CanonicalFilterId[] {
-  const id: CanonicalFilterId = `${host}/${variant}`;
+): FilterId[] {
+  const parsedHost = parseHost(host);
+  const parsedVariant = parseVariantName(variant);
+  if (parsedHost === null || parsedVariant === null) {
+    throw new Error(`Invalid filter: ${host}/${variant}`);
+  }
+  const id = filterId(parsedHost, parsedVariant);
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
     const entries = buildEntriesMap(manifest);
@@ -168,20 +188,16 @@ export function getTransitiveVariantIds(
     }
   }
 
-  const visited = new Set<CanonicalFilterId>();
-  const visit = (currentId: CanonicalFilterId): void => {
+  const visited = new Set<FilterId>();
+  const visit = (currentId: FilterId): void => {
     if (visited.has(currentId)) {
       return;
     }
     visited.add(currentId);
-    const sepIndex = currentId.indexOf("/");
-    if (sepIndex <= 0) {
-      return;
-    }
-    const currentHost = currentId.slice(0, sepIndex);
-    const currentVariant = currentId.slice(sepIndex + 1);
+    const { host: currentHost, variant: currentVariant } =
+      filterIdParts(currentId);
     const meta = loadHostMeta(currentHost);
-    const includes = meta?.variants[currentVariant]?.includes ?? [];
+    const includes = meta?.variants.get(currentVariant)?.includes ?? [];
     for (const includeId of includes) {
       visit(includeId);
     }

@@ -9,7 +9,9 @@ import {
 } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CanonicalFilterId } from "@ubdf/schema";
+
+import type { FilterId } from "@ubdf/schema";
+import { parseFilterId } from "@ubdf/schema";
 import { orderEntries } from "./compiler.ts";
 
 const rootDir = fileURLToPath(new URL("../../../", import.meta.url));
@@ -20,20 +22,20 @@ const homepageUrl = "https://github.com/mkobit/ublock-ux-filters";
 
 interface ManifestEntry {
   fragmentPath: string;
-  resolvedIncludes: CanonicalFilterId[];
+  resolvedIncludes: FilterId[];
 }
 
 interface ManifestBundle {
   name: string;
   path: string;
-  members: CanonicalFilterId[];
+  members: FilterId[];
 }
 
 interface ReleaseManifest {
   version: string;
   expires: string;
   bundles: Record<string, ManifestBundle>;
-  entries: Record<CanonicalFilterId, ManifestEntry>;
+  entries: Map<FilterId, ManifestEntry>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,24 +58,28 @@ function parseManifest(raw: unknown): ReleaseManifest {
     return fail("dist/manifest.json has an invalid release structure");
   }
 
-  const entries: Record<string, ManifestEntry> = {};
-  for (const [id, entryValue] of Object.entries(raw.entries)) {
+  const entries = new Map<FilterId, ManifestEntry>();
+  for (const [key, entryValue] of Object.entries(raw.entries)) {
+    const id = parseFilterId(key);
     if (
-      !/^[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+$/.test(id) ||
+      id === null ||
       !isRecord(entryValue) ||
       typeof entryValue.fragmentPath !== "string" ||
       !/^raw\/[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+\.txt$/.test(
         entryValue.fragmentPath,
       ) ||
-      !Array.isArray(entryValue.resolvedIncludes) ||
-      entryValue.resolvedIncludes.some((include) => typeof include !== "string")
+      !Array.isArray(entryValue.resolvedIncludes)
     ) {
-      return fail(`dist/manifest.json has an invalid entry: ${id}`);
+      return fail(`dist/manifest.json has an invalid entry: ${key}`);
     }
-    entries[id] = {
+    entries.set(id, {
       fragmentPath: entryValue.fragmentPath,
-      resolvedIncludes: entryValue.resolvedIncludes as CanonicalFilterId[],
-    };
+      resolvedIncludes: entryValue.resolvedIncludes.map(
+        (item: unknown) =>
+          (typeof item === "string" ? parseFilterId(item) : null) ??
+          fail(`dist/manifest.json has an invalid entry: ${key}`),
+      ),
+    });
   }
 
   const bundles: Record<string, ManifestBundle> = {};
@@ -83,18 +89,19 @@ function parseManifest(raw: unknown): ReleaseManifest {
       !isRecord(value) ||
       value.name !== name ||
       value.path !== `bundles/${name}.txt` ||
-      !Array.isArray(value.members) ||
-      value.members.some(
-        (member) =>
-          typeof member !== "string" || !Object.hasOwn(entries, member),
-      )
+      !Array.isArray(value.members)
     ) {
       return fail(`dist/manifest.json has an invalid bundle: ${name}`);
     }
     bundles[name] = {
       name,
       path: value.path,
-      members: value.members as CanonicalFilterId[],
+      members: value.members.map((item: unknown) => {
+        const id = typeof item === "string" ? parseFilterId(item) : null;
+        return id !== null && entries.has(id)
+          ? id
+          : fail(`dist/manifest.json has an invalid bundle: ${name}`);
+      }),
     };
   }
 
@@ -132,8 +139,7 @@ async function stageRelease() {
   }
   const manifest = parseManifest(parsed);
   const paths = new Set<string>(["manifest.json"]);
-  for (const entry of Object.values(manifest.entries))
-    paths.add(entry.fragmentPath);
+  for (const entry of manifest.entries.values()) paths.add(entry.fragmentPath);
   for (const bundle of Object.values(manifest.bundles)) paths.add(bundle.path);
 
   const files = new Map<string, Buffer>([["manifest.json", manifestBytes]]);
@@ -141,15 +147,9 @@ async function stageRelease() {
     if (path !== "manifest.json") files.set(path, await readDistFile(path));
   }
 
-  const entryGraph = new Map(
-    Object.entries(manifest.entries).map(([id, entry]) => [
-      id as CanonicalFilterId,
-      { resolvedIncludes: entry.resolvedIncludes },
-    ]),
-  );
   for (const [name, bundle] of Object.entries(manifest.bundles)) {
     const content = files.get(bundle.path)!.toString("utf8");
-    const included = orderEntries(bundle.members, entryGraph).join(", ");
+    const included = orderEntries(bundle.members, manifest.entries).join(", ");
     const expectedHeader =
       [
         `! Title: ${name}`,

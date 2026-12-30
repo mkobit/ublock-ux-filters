@@ -1,0 +1,101 @@
+declare const domain: unique symbol;
+type Brand<Name extends string> = string & { readonly [domain]: Name };
+
+export type Host = Brand<"Host">;
+export type VariantName = Brand<"VariantName">;
+export type FilterId = Brand<"FilterId">;
+export type BundleName = Brand<"BundleName">;
+export type Tag = Brand<"Tag">;
+export type HttpsUrl = Brand<"HttpsUrl">;
+export type GitSha = Brand<"GitSha">;
+export type Sha256 = Brand<"Sha256">;
+
+export const EMPTY_BUNDLE = "none";
+
+export type FilterName =
+  | { kind: "site"; host: Host }
+  | { kind: "filter"; id: FilterId };
+
+export const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export function parseHost(text: string): Host | null {
+  return text.length <= 253 &&
+    text.split(".").every((label) => hostLabel.test(label))
+    ? (text as Host)
+    : null;
+}
+
+export function parseVariantName(text: string): VariantName | null {
+  return slug.test(text) ? (text as VariantName) : null;
+}
+
+export function parseBundleName(text: string): BundleName | null {
+  return text !== EMPTY_BUNDLE && slug.test(text) ? (text as BundleName) : null;
+}
+
+export function parseTag(text: string): Tag | null {
+  return slug.test(text) ? (text as Tag) : null;
+}
+
+export function filterId(host: Host, variant: VariantName): FilterId {
+  return `${host}/${variant}` as FilterId;
+}
+
+export function splitFilterToken(
+  raw: string,
+):
+  | { kind: "site"; host: Host }
+  | { kind: "filter"; host: Host; variant: VariantName; id: FilterId }
+  | null {
+  const separator = raw.indexOf("/");
+  if (separator === -1) {
+    const host = parseHost(raw);
+    return host === null ? null : { kind: "site", host };
+  }
+  const host = parseHost(raw.slice(0, separator));
+  const variant = parseVariantName(raw.slice(separator + 1));
+  return host === null || variant === null
+    ? null
+    : { kind: "filter", host, variant, id: filterId(host, variant) };
+}
+
+export function parseFilterName(text: string): FilterName | null {
+  const token = splitFilterToken(text);
+  return token?.kind === "filter" ? { kind: "filter", id: token.id } : token;
+}
+
+export function parseFilterId(text: string): FilterId | null {
+  const token = splitFilterToken(text);
+  return token?.kind === "filter" ? token.id : null;
+}
+
+export function filterIdParts(id: FilterId): {
+  host: Host;
+  variant: VariantName;
+} {
+  const separator = id.indexOf("/");
+  return {
+    host: id.slice(0, separator) as Host,
+    variant: id.slice(separator + 1) as VariantName,
+  };
+}
+
+export function formatFilterName(name: FilterName): Host | FilterId {
+  return name.kind === "site" ? name.host : name.id;
+}
+
+export function parseHttpsUrl(
+  text: string,
+): { text: HttpsUrl; url: URL } | null {
+  const url = URL.parse(text);
+  return url?.protocol === "https:" ? { text: text as HttpsUrl, url } : null;
+}
+
+export function parseGitSha(text: string): GitSha | null {
+  return /^[0-9a-f]{7,40}$/i.test(text) ? (text as GitSha) : null;
+}
+
+export function parseSha256(text: string): Sha256 | null {
+  return /^[0-9a-f]{64}$/i.test(text) ? (text as Sha256) : null;
+}

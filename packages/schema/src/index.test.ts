@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  formatFilterName,
   matchesAllowedDomain,
   parseBundleMeta,
+  parseFilterId,
+  parseFilterName,
+  parseHost,
   parseHostMeta,
   selectFilters,
   splitFilterToken,
@@ -24,24 +28,26 @@ const set = { name: "dark-mode", description: "Dark themes" };
 
 describe("Host descriptors", () => {
   test("Preserves wildcard domains, a default, and variant metadata", () => {
-    expect(
-      parseHostMeta(
-        {
-          ...host,
-          variants: {
-            "dark-mode-github-dark": {
-              ...variant,
-              includes: ["news.ycombinator.com/base"],
-            },
-          },
-          aliases: {
-            "old-dark": "dark-mode-github-dark",
-            "ebay.com/old-theme": "ebay.com/dark-mode-github-dark",
+    const result = parseHostMeta(
+      {
+        ...host,
+        variants: {
+          "dark-mode-github-dark": {
+            ...variant,
+            includes: ["news.ycombinator.com/base"],
           },
         },
-        "ebay.com",
-      ),
-    ).toEqual({
+        aliases: {
+          "old-dark": "dark-mode-github-dark",
+          "ebay.com/old-theme": "ebay.com/dark-mode-github-dark",
+        },
+      },
+      "ebay.com",
+    );
+    expect<unknown>({
+      ...result,
+      variants: Object.fromEntries(result.variants),
+    }).toEqual({
       host: "ebay.com",
       display_name: "eBay",
       allowed_domains: ["ebay.*"],
@@ -54,10 +60,10 @@ describe("Host descriptors", () => {
           includes: ["news.ycombinator.com/base"],
         },
       },
-      aliases: {
-        "old-dark": "dark-mode-github-dark",
-        "ebay.com/old-theme": "ebay.com/dark-mode-github-dark",
-      },
+      aliases: [
+        ["ebay.com/old-theme", "ebay.com/dark-mode-github-dark"],
+        ["ebay.com/old-dark", "ebay.com/dark-mode-github-dark"],
+      ],
     });
   });
 
@@ -72,7 +78,7 @@ describe("Host descriptors", () => {
       "news.ycombinator.com",
     );
 
-    expect(result.host).toBe("news.ycombinator.com");
+    expect<string>(result.host).toBe("news.ycombinator.com");
     expect(result).not.toHaveProperty("default_variant");
     expect(result).not.toHaveProperty("aliases");
   });
@@ -219,7 +225,7 @@ describe("Host descriptors", () => {
       "ebay.com",
     );
 
-    expect(result.preview).toEqual({
+    expect<unknown>(result.preview).toEqual({
       ci: false,
       targets: [
         {
@@ -337,7 +343,7 @@ describe("Bundle descriptors", () => {
       "all-defaults",
     );
 
-    expect(result).toEqual({
+    expect<unknown>(result).toEqual({
       name: "all-defaults",
       description: "Default variants",
       mode: "all-defaults",
@@ -345,7 +351,7 @@ describe("Bundle descriptors", () => {
   });
 
   test("Preserves a tag and exclusions", () => {
-    expect(
+    expect<unknown>(
       parseBundleMeta(
         {
           ...set,
@@ -360,12 +366,15 @@ describe("Bundle descriptors", () => {
       description: "Dark themes",
       mode: "tag",
       tag: "dark-mode",
-      exclude: ["ebay.com", "news.ycombinator.com/base"],
+      exclude: [
+        { kind: "site", host: "ebay.com" },
+        { kind: "filter", id: "news.ycombinator.com/base" },
+      ],
     });
   });
 
   test("Preserves host and variant selections in explicit mode", () => {
-    expect(
+    expect<unknown>(
       parseBundleMeta(
         {
           ...set,
@@ -378,7 +387,10 @@ describe("Bundle descriptors", () => {
       name: "dark-mode",
       description: "Dark themes",
       mode: "explicit",
-      include: ["ebay.com", "news.ycombinator.com/base"],
+      include: [
+        { kind: "site", host: "ebay.com" },
+        { kind: "filter", id: "news.ycombinator.com/base" },
+      ],
     });
   });
 
@@ -447,17 +459,22 @@ describe("Bundle descriptors", () => {
 
 describe("Filter tokens", () => {
   test.each([
-    ["ebay.com", { host: "ebay.com" }],
+    ["ebay.com", { kind: "site", host: "ebay.com" }],
     [
       "news.ycombinator.com/base",
-      { host: "news.ycombinator.com", variant: "base" },
+      {
+        kind: "filter",
+        host: "news.ycombinator.com",
+        variant: "base",
+        id: "news.ycombinator.com/base",
+      },
     ],
     ["ebay.com/", null],
     ["/base", null],
     ["ebay.com/base/old", null],
     ["ebay.com::path", null],
   ] as const)("Parses %s", (token, expected) => {
-    expect(splitFilterToken(token)).toEqual(expected);
+    expect<unknown>(splitFilterToken(token)).toEqual(expected);
   });
 });
 
@@ -500,27 +517,54 @@ describe("stripFragmentHeaders", () => {
 });
 
 describe("Filter selection", () => {
+  const readId = (text: string) => parseFilterId(text) ?? failFixture(text);
+  function failFixture(text: string): never {
+    throw new Error(`Invalid fixture: ${text}`);
+  }
   const catalog = {
-    ids: new Set(["a.example/x", "a.example/y", "b.example/x", "c.example/z"]),
+    ids: new Set(
+      ["a.example/x", "a.example/y", "b.example/x", "c.example/z"].map(readId),
+    ),
     defaults: new Map([
-      ["a.example", "a.example/x"],
-      ["b.example", "b.example/x"],
+      [
+        parseHost("a.example") ?? failFixture("a.example"),
+        readId("a.example/x"),
+      ],
+      [
+        parseHost("b.example") ?? failFixture("b.example"),
+        readId("b.example/x"),
+      ],
     ]),
-    aliases: new Map([["a.example/old", "a.example/y"]]),
+    aliases: new Map([[readId("a.example/old"), readId("a.example/y")]]),
   };
   const bundle = ["a.example/x", "b.example/x"];
-  const select = (include: string[], exclude: string[] = [], start = bundle) =>
-    selectFilters(catalog, start, include, exclude);
+  const select = (
+    include: string[],
+    exclude: string[] = [],
+    start = bundle,
+  ) => {
+    const parse = (text: string) => parseFilterName(text) ?? failFixture(text);
+    const { ids, unknown } = selectFilters(
+      catalog,
+      start.map(readId),
+      include.map(parse),
+      exclude.map(parse),
+    );
+    return { ids: [...ids], unknown: unknown.map(formatFilterName) };
+  };
 
   test("adds to the bundle and removes from it", () => {
-    expect(select([]).ids).toEqual(bundle);
-    expect(select(["c.example/z"]).ids).toEqual([...bundle, "c.example/z"]);
-    expect(select([], ["a.example"]).ids).toEqual(["b.example/x"]);
-    expect(select(["b.example"], [], []).ids).toEqual(["b.example/x"]);
+    expect<unknown>(select([]).ids).toEqual(bundle);
+    expect<unknown>(select(["c.example/z"]).ids).toEqual([
+      ...bundle,
+      "c.example/z",
+    ]);
+    expect<unknown>(select([], ["a.example"]).ids).toEqual(["b.example/x"]);
+    expect<unknown>(select(["b.example"], [], []).ids).toEqual(["b.example/x"]);
   });
 
   test("include keeps the filters that the bundle has for that site", () => {
-    expect(select(["a.example/y"]).ids).toEqual([
+    expect<unknown>(select(["a.example/y"]).ids).toEqual([
       "a.example/x",
       "a.example/y",
       "b.example/x",
@@ -528,31 +572,35 @@ describe("Filter selection", () => {
   });
 
   test("include and exclude together replace one filter with another", () => {
-    expect(select(["a.example/y"], ["a.example/x"]).ids).toEqual([
+    expect<unknown>(select(["a.example/y"], ["a.example/x"]).ids).toEqual([
       "a.example/y",
       "b.example/x",
     ]);
   });
 
   test("exclude always wins", () => {
-    expect(select(["a.example/y"], ["a.example"]).ids).toEqual(["b.example/x"]);
-    expect(select(["a.example/y"], ["a.example/y"]).ids).toEqual(bundle);
+    expect<unknown>(select(["a.example/y"], ["a.example"]).ids).toEqual([
+      "b.example/x",
+    ]);
+    expect<unknown>(select(["a.example/y"], ["a.example/y"]).ids).toEqual(
+      bundle,
+    );
   });
 
   test("the order and number of names do not change the result", () => {
     const names = ["a.example/y", "c.example/z", "a.example/old"];
     const expected = select(names);
-    expect(select([...names].reverse())).toEqual(expected);
-    expect(select([...names, ...names])).toEqual(expected);
-    expect(selectFilters(catalog, [...bundle].reverse(), names)).toEqual(
-      expected,
-    );
+    expect<unknown>(select([...names].reverse())).toEqual(expected);
+    expect<unknown>(select([...names, ...names])).toEqual(expected);
+    expect<unknown>(select(names, [], [...bundle].reverse())).toEqual(expected);
     // Applying the same selection to its result changes nothing.
-    expect(selectFilters(catalog, expected.ids, names)).toEqual(expected);
+    expect<unknown>(select(names, [], expected.ids)).toEqual(expected);
   });
 
   test("an unknown name changes nothing and is reported", () => {
-    expect(select(["a.example/gone", "c.example"], ["d.example"])).toEqual({
+    expect<unknown>(
+      select(["a.example/gone", "c.example"], ["d.example"]),
+    ).toEqual({
       ids: bundle,
       unknown: ["a.example/gone", "c.example", "d.example"],
     });

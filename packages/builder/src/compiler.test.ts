@@ -285,13 +285,19 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     );
     const manifest = await build(root);
 
-    expect(manifest.aliases).toEqual({ "a.example/old": "a.example/dark" });
-    expect(manifest.bundles.all?.members).toEqual([
+    expect<unknown>(manifest.aliases).toEqual({
+      "a.example/old": "a.example/dark",
+    });
+    expect<unknown>(manifest.bundles.all?.members).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);
-    expect(manifest.bundles["dark-mode"]?.members).toEqual(["b.example/dark"]);
-    expect(manifest.bundles.manual?.members).toEqual(["a.example/dark"]);
+    expect<unknown>(manifest.bundles["dark-mode"]?.members).toEqual([
+      "b.example/dark",
+    ]);
+    expect<unknown>(manifest.bundles.manual?.members).toEqual([
+      "a.example/dark",
+    ]);
     expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(
       manifest,
     );
@@ -454,10 +460,12 @@ tags = []
       "a.example/dark",
       "b.example/dark",
     ]);
-    expect(manifest.entries["a.example/dark"]?.resolvedIncludes).toEqual([
-      "b.example/dark",
-    ]);
-    expect(manifest.aliases).toEqual({
+    expect<unknown>(
+      Object.values(manifest.entries).find(
+        (entry) => entry?.id === "a.example/dark",
+      )?.resolvedIncludes,
+    ).toEqual(["b.example/dark"]);
+    expect<unknown>(manifest.aliases).toEqual({
       "old.example/dark": "b.example/dark",
     });
     expect(manifest.hosts["b.example"]?.variants).toEqual(["dark"]);
@@ -517,10 +525,12 @@ test("Resolves aliases for retired hosts in bundle selections and includes", asy
       'include = ["old.example/dark", "a.example"]',
     );
     const manifest = await build(root);
-    expect(manifest.entries["a.example/dark"]?.resolvedIncludes).toEqual([
-      "b.example/dark",
-    ]);
-    expect(manifest.bundles.manual?.members).toEqual([
+    expect<unknown>(
+      Object.values(manifest.entries).find(
+        (entry) => entry?.id === "a.example/dark",
+      )?.resolvedIncludes,
+    ).toEqual(["b.example/dark"]);
+    expect<unknown>(manifest.bundles.manual?.members).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);

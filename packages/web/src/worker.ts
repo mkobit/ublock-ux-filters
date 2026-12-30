@@ -1,9 +1,6 @@
 import type { BuildManifest } from "../../schema/src/index.ts";
-import {
-  EMPTY_BUNDLE,
-  selectFilters,
-  stripFragmentHeaders,
-} from "../../schema/src/index.ts";
+import { EMPTY_BUNDLE, stripFragmentHeaders } from "../../schema/src/index.ts";
+import { readNames, selectAddressFilters } from "./address.ts";
 import { MAX_FILTERS, MAX_NAMES } from "./limits.ts";
 import { REPOSITORY_URL } from "./links.ts";
 
@@ -59,15 +56,6 @@ async function listResponse(request: Request, body: string): Promise<Response> {
   return known.includes(etag) || known.includes("*")
     ? textResponse(null, 304, headers)
     : textResponse(body, 200, headers);
-}
-
-function readNames(params: URLSearchParams, key: string): string[] {
-  const names = params
-    .getAll(key)
-    .flatMap((value) => value.split(","))
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  return [...new Set(names)];
 }
 
 async function readAsset(
@@ -133,8 +121,8 @@ async function composeBundle(
   request: Request,
   env: WorkerEnv,
 ): Promise<Response> {
-  const include = readNames(url.searchParams, "include");
-  const exclude = readNames(url.searchParams, "exclude");
+  const include = [...new Set(readNames(url.searchParams, "include"))];
+  const exclude = [...new Set(readNames(url.searchParams, "exclude"))];
   if (include.length + exclude.length > MAX_NAMES) {
     return textResponse(`Too many names (maximum ${MAX_NAMES}).\n`, 400);
   }
@@ -165,11 +153,11 @@ async function composeBundle(
       defaults.set(entry.host, entry.id);
     }
   }
-  const { ids, unknown } = selectFilters(
+  const { ids, unknown } = selectAddressFilters(
     {
-      ids: new Set(Object.keys(manifest.entries)),
-      defaults,
-      aliases: new Map(Object.entries(manifest.aliases)),
+      ids: Object.keys(manifest.entries),
+      defaults: Object.fromEntries(defaults),
+      aliases: manifest.aliases,
     },
     bundle?.members ?? [],
     include,

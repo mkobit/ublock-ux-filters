@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HostMeta, PreviewTargetMeta } from "@ubdf/schema";
-import { parseHostMeta } from "@ubdf/schema";
+import type { HostMeta, PreviewTargetMeta, VariantName } from "@ubdf/schema";
+import { parseHostMeta, parseVariantName } from "@ubdf/schema";
 
 export interface PreviewConfig {
   host: string;
@@ -12,15 +12,16 @@ export interface PreviewConfig {
 export function resolveVariantName(
   hostMeta: HostMeta,
   requestedVariant?: string,
-): string {
-  const available = Object.keys(hostMeta.variants);
+): VariantName {
+  const available = [...hostMeta.variants.keys()];
   if (requestedVariant !== undefined) {
-    if (!Object.hasOwn(hostMeta.variants, requestedVariant)) {
+    const parsed = parseVariantName(requestedVariant);
+    if (parsed === null || !hostMeta.variants.has(parsed)) {
       throw new Error(
         `Unknown variant '${requestedVariant}' for host '${hostMeta.host}'. Available variants: ${available.join(", ")}`,
       );
     }
-    return requestedVariant;
+    return parsed;
   }
 
   if (hostMeta.default_variant !== undefined) {

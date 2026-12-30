@@ -1,14 +1,39 @@
-export type CanonicalFilterId = `${string}/${string}`;
+import type {
+  BundleName,
+  FilterId,
+  FilterName,
+  Host,
+  HttpsUrl,
+  Tag,
+  VariantName,
+} from "./domain.ts";
+import {
+  EMPTY_BUNDLE,
+  filterId,
+  filterIdParts,
+  formatFilterName,
+  hostLabel,
+  parseBundleName,
+  parseFilterId,
+  parseFilterName,
+  parseHost,
+  parseHttpsUrl,
+  parseTag,
+  parseVariantName,
+  slug,
+} from "./domain.ts";
+
+export * from "./domain.ts";
 
 export interface VariantMeta {
   file: string;
   description: string;
-  tags: string[];
-  includes?: CanonicalFilterId[];
+  tags: Tag[];
+  includes?: FilterId[];
 }
 
 export interface PreviewTargetMeta {
-  url: string;
+  url: HttpsUrl;
   label: string;
   ci?: boolean;
   wait_for?: string;
@@ -20,22 +45,22 @@ export interface PreviewMeta {
 }
 
 export interface HostMeta {
-  host: string;
+  host: Host;
   display_name: string;
   allowed_domains: string[];
-  default_variant?: string;
-  variants: Record<string, VariantMeta>;
-  aliases?: Record<string, string>;
+  default_variant?: VariantName;
+  variants: ReadonlyMap<VariantName, VariantMeta>;
+  aliases?: ReadonlyArray<readonly [FilterId, FilterId]>;
   preview?: PreviewMeta;
 }
 
 export interface BundleMeta {
-  name: string;
+  name: BundleName;
   description: string;
   mode: "all-defaults" | "tag" | "explicit";
-  tag?: string;
-  include?: string[];
-  exclude?: string[];
+  tag?: Tag;
+  include?: FilterName[];
+  exclude?: FilterName[];
 }
 
 export interface ManifestHost {
@@ -83,9 +108,6 @@ export function stripFragmentHeaders(fragment: string): string {
     );
 }
 
-const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
 const HOST_KEYS = new Set([
   "host",
   "display_name",
@@ -107,19 +129,12 @@ const BUNDLE_KEYS = new Set([
   "exclude",
 ]);
 
-function isHost(value: string): boolean {
-  return (
-    value.length <= 253 &&
-    value.split(".").every((label) => hostLabel.test(label))
-  );
-}
-
 function isAllowedDomainPattern(value: string): boolean {
   if (value.endsWith(".*")) {
     const prefix = value.slice(0, -2);
-    return prefix !== "" && isHost(prefix);
+    return prefix !== "" && parseHost(prefix) !== null;
   }
-  return value.includes(".") && isHost(value);
+  return value.includes(".") && parseHost(value) !== null;
 }
 
 function invalid(field: string, expected: string): never {
@@ -156,14 +171,6 @@ function readText(value: unknown, field: string): string {
   return value;
 }
 
-function readSlug(value: unknown, field: string): string {
-  const text = readText(value, field);
-  if (!slug.test(text)) {
-    return invalid(field, "a lowercase slug identifier");
-  }
-  return text;
-}
-
 function readAllowedDomain(value: unknown, field: string): string {
   const pattern = readText(value, field);
   if (!isAllowedDomainPattern(pattern)) {
@@ -185,33 +192,24 @@ function readList<T>(
   );
 }
 
-export function splitFilterToken(
-  raw: string,
-): { host: string; variant?: string } | null {
-  const [host, variant, extra] = raw.split("/");
-  if (host === undefined || !isHost(host) || extra !== undefined) {
-    return null;
-  }
-  if (variant === undefined) {
-    return { host };
-  }
-  return slug.test(variant) ? { host, variant } : null;
+function readFilterToken(value: unknown, field: string): FilterName {
+  return (
+    parseFilterName(readText(value, field)) ??
+    invalid(field, "a host or host/variant")
+  );
 }
 
-function readFilterToken(value: unknown, field: string): string {
-  const token = readText(value, field);
-  if (splitFilterToken(token) === null) {
-    return invalid(field, "a host or host/variant");
-  }
-  return token;
+function readInclude(value: unknown, field: string): FilterId {
+  return (
+    parseFilterId(readText(value, field)) ?? invalid(field, "a host/variant")
+  );
 }
 
-function readInclude(value: unknown, field: string): CanonicalFilterId {
-  const token = splitFilterToken(readText(value, field));
-  if (token?.variant === undefined) {
-    return invalid(field, "a host/variant");
-  }
-  return `${token.host}/${token.variant}`;
+function readTag(value: unknown, field: string): Tag {
+  return (
+    parseTag(readText(value, field)) ??
+    invalid(field, "a lowercase slug identifier")
+  );
 }
 
 function readVariant(value: unknown, field: string): VariantMeta {
@@ -233,7 +231,7 @@ function readVariant(value: unknown, field: string): VariantMeta {
   const result: VariantMeta = {
     file,
     description: readText(raw.description, `${field}.description`),
-    tags: readList(raw.tags, `${field}.tags`, readSlug),
+    tags: readList(raw.tags, `${field}.tags`, readTag),
   };
   if (raw.includes !== undefined) {
     result.includes = readList(raw.includes, `${field}.includes`, readInclude);
@@ -296,18 +294,13 @@ function readPreviewTarget(
   const raw = readRecord(value, field);
   assertAllowedKeys(raw, PREVIEW_TARGET_KEYS, field);
   const urlText = readText(raw.url, `${field}.url`);
-  let parsed: URL;
-  try {
-    parsed = new URL(urlText);
-  } catch {
+  const parsed = parseHttpsUrl(urlText);
+  if (parsed === null) {
     return invalid(`${field}.url`, "a valid https URL");
-  }
-  if (parsed.protocol !== "https:") {
-    return invalid(`${field}.url`, "an https URL");
   }
   if (
     !allowedDomains.some((pattern) =>
-      matchesAllowedDomain(parsed.hostname, pattern),
+      matchesAllowedDomain(parsed.url.hostname, pattern),
     )
   ) {
     return invalid(
@@ -325,7 +318,7 @@ function readPreviewTarget(
   }
   seenLabels.add(label);
 
-  const result: PreviewTargetMeta = { url: urlText, label };
+  const result: PreviewTargetMeta = { url: parsed.text, label };
   if (raw.ci !== undefined) {
     result.ci = readBoolean(raw.ci, `${field}.ci`);
   }
@@ -352,19 +345,19 @@ function readPreview(value: unknown, allowedDomains: string[]): PreviewMeta {
   return result;
 }
 
-function readAlias(value: unknown, field: string): string {
+function readAlias(value: unknown, field: string, host: Host): FilterId {
   const alias = readText(value, field);
-  if (!slug.test(alias) && splitFilterToken(alias)?.variant === undefined) {
-    return invalid(field, "a variant or host/variant");
-  }
-  return alias;
+  const variant = parseVariantName(alias);
+  return variant === null
+    ? (parseFilterId(alias) ?? invalid(field, "a variant or host/variant"))
+    : filterId(host, variant);
 }
 
 export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   const raw = readRecord(value, "Host descriptor");
   assertAllowedKeys(raw, HOST_KEYS, "Host descriptor");
-  const host = readText(raw.host, "host");
-  if (!isHost(host) || host !== dirHost) {
+  const host = parseHost(readText(raw.host, "host"));
+  if (host === null || host !== dirHost) {
     return invalid("host", "a hostname that matches its directory name");
   }
 
@@ -372,13 +365,16 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
   if (entries.length === 0) {
     return invalid("variants", "a table with at least one variant");
   }
-  const variants = Object.fromEntries(
-    entries.map(([name, variant]) => {
-      if (!slug.test(name)) {
-        return invalid(`variants.${name}`, "a lowercase variant identifier");
-      }
-      return [name, readVariant(variant, `variants.${name}`)];
-    }),
+  const variants = new Map(
+    entries
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([name, variant]) => {
+        const parsed = parseVariantName(name);
+        if (parsed === null) {
+          return invalid(`variants.${name}`, "a lowercase variant identifier");
+        }
+        return [parsed, readVariant(variant, `variants.${name}`)];
+      }),
   );
 
   const allowedDomains = readList(
@@ -396,21 +392,21 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
     variants,
   };
   if (raw.default_variant !== undefined) {
-    const name = readText(raw.default_variant, "default_variant");
-    if (!Object.hasOwn(variants, name)) {
+    const name = parseVariantName(
+      readText(raw.default_variant, "default_variant"),
+    );
+    if (name === null || !variants.has(name)) {
       return invalid("default_variant", "a variant in this descriptor");
     }
     result.default_variant = name;
   }
   if (raw.aliases !== undefined) {
-    result.aliases = Object.fromEntries(
-      Object.entries(readRecord(raw.aliases, "aliases")).map(
-        ([source, target]) => [
-          readAlias(source, `aliases.${source}`),
-          readAlias(target, `aliases.${source}`),
-        ],
-      ),
-    );
+    result.aliases = Object.entries(readRecord(raw.aliases, "aliases"))
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([source, target]) => [
+        readAlias(source, `aliases.${source}`, host),
+        readAlias(target, `aliases.${source}`, host),
+      ]);
   }
   if (raw.preview !== undefined) {
     result.preview = readPreview(raw.preview, allowedDomains);
@@ -421,8 +417,8 @@ export function parseHostMeta(value: unknown, dirHost: string): HostMeta {
 export function parseBundleMeta(value: unknown, fileStem: string): BundleMeta {
   const raw = readRecord(value, "Bundle descriptor");
   assertAllowedKeys(raw, BUNDLE_KEYS, "Bundle descriptor");
-  const name = readText(raw.name, "name");
-  if (!slug.test(name) || name !== fileStem || name === EMPTY_BUNDLE) {
+  const name = parseBundleName(readText(raw.name, "name"));
+  if (name === null || name !== fileStem) {
     return invalid(
       "name",
       `a lowercase bundle identifier that matches its file name and is not ${EMPTY_BUNDLE}`,
@@ -440,7 +436,7 @@ export function parseBundleMeta(value: unknown, fileStem: string): BundleMeta {
     mode,
   };
   if (mode === "tag") {
-    result.tag = readSlug(raw.tag, "tag");
+    result.tag = readTag(raw.tag, "tag");
   } else if (raw.tag !== undefined) {
     return invalid("tag", "omitted unless mode is tag");
   }
@@ -459,24 +455,15 @@ export function parseBundleMeta(value: unknown, fileStem: string): BundleMeta {
   return result;
 }
 
-// The bundle that starts with no filters. It has no descriptor.
-export const EMPTY_BUNDLE = "none";
-
 export interface SelectionCatalog {
-  ids: ReadonlySet<string>;
-  // Host to the ID of its default filter.
-  defaults: ReadonlyMap<string, string>;
-  // Retired ID to current ID.
-  aliases: ReadonlyMap<string, string>;
+  ids: ReadonlySet<FilterId>;
+  defaults: ReadonlyMap<Host, FilterId>;
+  aliases: ReadonlyMap<FilterId, FilterId>;
 }
 
 export interface Selection {
-  ids: string[];
-  unknown: string[];
-}
-
-function siteOf(id: string): string {
-  return id.split("/", 1)[0] ?? id;
+  ids: FilterId[];
+  unknown: FilterName[];
 }
 
 /**
@@ -489,23 +476,24 @@ function siteOf(id: string): string {
  */
 export function selectFilters(
   catalog: SelectionCatalog,
-  bundle: Iterable<string>,
-  include: readonly string[] = [],
-  exclude: readonly string[] = [],
+  bundle: Iterable<FilterId>,
+  include: readonly FilterName[] = [],
+  exclude: readonly FilterName[] = [],
 ): Selection {
-  const unknown = new Set<string>();
-  const current = (id: string) => {
+  const unknown = new Map<Host | FilterId, FilterName>();
+  const current = (id: FilterId) => {
     const target = catalog.aliases.get(id) ?? id;
     return catalog.ids.has(target) ? [target] : [];
   };
   const resolve = (
-    names: readonly string[],
-    idsOfHost: (host: string) => string[],
+    names: readonly FilterName[],
+    idsOfHost: (host: Host) => FilterId[],
   ) => {
-    const ids = new Set<string>();
+    const ids = new Set<FilterId>();
     for (const name of names) {
-      const found = name.includes("/") ? current(name) : idsOfHost(name);
-      if (found.length === 0) unknown.add(name);
+      const found =
+        name.kind === "filter" ? current(name.id) : idsOfHost(name.host);
+      if (found.length === 0) unknown.set(formatFilterName(name), name);
       for (const id of found) ids.add(id);
     }
     return ids;
@@ -516,10 +504,15 @@ export function selectFilters(
     return id === undefined ? [] : [id];
   });
   const excluded = resolve(exclude, (host) =>
-    [...catalog.ids].filter((id) => siteOf(id) === host),
+    [...catalog.ids].filter((id) => filterIdParts(id).host === host),
   );
   const ids = [...new Set([...bundle, ...included])]
     .filter((id) => !excluded.has(id))
     .sort();
-  return { ids, unknown: [...unknown].sort() };
+  return {
+    ids,
+    unknown: [...unknown.keys()]
+      .sort()
+      .flatMap((key) => unknown.get(key) ?? []),
+  };
 }

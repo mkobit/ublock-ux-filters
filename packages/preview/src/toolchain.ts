@@ -11,11 +11,17 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import {
+  type HttpsUrl,
+  parseHttpsUrl,
+  parseSha256,
+  type Sha256,
+} from "@ubdf/schema";
 
 export interface BrowserArtifact {
   version: string;
-  url: string;
-  sha256: string;
+  url: HttpsUrl;
+  sha256: Sha256;
 }
 
 export interface BrowserManifest {
@@ -43,10 +49,44 @@ const DEFAULT_MANIFEST_URL = new URL(
   import.meta.url,
 );
 
+function parseArtifact(value: unknown, name: string): BrowserArtifact {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("version" in value) ||
+    !("url" in value) ||
+    !("sha256" in value) ||
+    typeof value.version !== "string" ||
+    typeof value.url !== "string" ||
+    typeof value.sha256 !== "string"
+  )
+    throw new Error(`Invalid browser artifact: ${name}`);
+  const url = parseHttpsUrl(value.url);
+  const sha256 = parseSha256(value.sha256);
+  if (!url || !sha256 || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value.version))
+    throw new Error(`Invalid browser artifact: ${name}`);
+  return { version: value.version, url: url.text, sha256 };
+}
+
+export function parseBrowserManifest(value: unknown): BrowserManifest {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("firefox" in value) ||
+    !("geckodriver" in value) ||
+    !("ublockOrigin" in value)
+  )
+    throw new Error("Invalid browser manifest");
+  return {
+    firefox: parseArtifact(value.firefox, "firefox"),
+    geckodriver: parseArtifact(value.geckodriver, "geckodriver"),
+    ublockOrigin: parseArtifact(value.ublockOrigin, "ublockOrigin"),
+  };
+}
+
 export function loadBrowserManifest(): BrowserManifest {
-  return JSON.parse(
-    readFileSync(DEFAULT_MANIFEST_URL, "utf8"),
-  ) as BrowserManifest;
+  const value: unknown = JSON.parse(readFileSync(DEFAULT_MANIFEST_URL, "utf8"));
+  return parseBrowserManifest(value);
 }
 
 export function resolveCacheDir(override?: string): string {
@@ -60,18 +100,20 @@ export function resolveCacheDir(override?: string): string {
   return join(homedir(), ".cache", "ublock-ux-filters", "browser");
 }
 
-export async function computeFileSha256(filePath: string): Promise<string> {
+export async function computeFileSha256(filePath: string): Promise<Sha256> {
   const hasher = new Bun.CryptoHasher("sha256");
   const stream = Bun.file(filePath).stream();
   for await (const chunk of stream) {
     hasher.update(chunk);
   }
-  return hasher.digest("hex");
+  const digest = parseSha256(hasher.digest("hex"));
+  if (!digest) throw new Error("Invalid SHA-256 digest");
+  return digest;
 }
 
 async function verifyFileSha256(
   filePath: string,
-  expectedSha256: string,
+  expectedSha256: Sha256,
   label: string,
 ): Promise<void> {
   const actual = await computeFileSha256(filePath);

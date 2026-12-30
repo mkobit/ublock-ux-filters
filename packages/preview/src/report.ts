@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Host, HttpsUrl, PreviewLabel, VariantName } from "@ubdf/schema";
 import type { CaptureError } from "./webdriver.ts";
 
 export type TargetStatus =
@@ -9,10 +10,10 @@ export type TargetStatus =
   | "error";
 
 export interface TargetResult {
-  host: string;
-  variant: string;
-  label: string;
-  url: string;
+  host: Host;
+  variant: VariantName;
+  label: PreviewLabel;
+  url: HttpsUrl;
   status: TargetStatus;
   panels: { raw?: string; base?: string; pr?: string };
   error?: CaptureError;
@@ -111,7 +112,7 @@ function renderResultCard(result: TargetResult): string {
     <dl class="error-meta">
       <dt>Kind</dt><dd><code>${escapeHtml(err.kind)}</code></dd>
       <dt>Message</dt><dd>${escapeHtml(err.message)}</dd>
-      <dt>Final URL</dt><dd><code>${escapeHtml(err.finalUrl)}</code></dd>
+      <dt>Final URL</dt><dd><code>${escapeHtml(err.finalUrl.text)}</code></dd>
       <dt>HTTP status</dt><dd>${err.httpStatus === null ? "n/a" : String(err.httpStatus)}</dd>
       <dt>Retries</dt><dd>${String(err.retryCount)}</dd>
       <dt>Timings (ms)</dt><dd><code>${escapeHtml(JSON.stringify(err.phaseTimingsMs))}</code></dd>

@@ -7,6 +7,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  type GitSha,
+  parseGitSha,
+  parseHost,
+  parsePreviewLabel,
+  parseVariantName,
+} from "@ubdf/schema";
 
 // Copies the screenshots of a pull request into its preview site and writes the comment.
 // This runs next to the Cloudflare token, and pull request code made the input.
@@ -23,11 +30,23 @@ const ERROR_KIND_PATTERN = /^[A-Z_]{1,40}$/;
 
 type Panel = "raw" | "base" | "pr";
 
+export class PrSiteUrl {
+  private constructor(
+    readonly text: string,
+    readonly url: URL,
+  ) {}
+
+  static parse(text: string): PrSiteUrl | null {
+    const url = URL.parse(text);
+    return url ? new PrSiteUrl(text, url) : null;
+  }
+}
+
 export interface PrImagesOptions {
   captureDir: string;
   siteDir: string;
-  siteUrl: string;
-  sha: string;
+  siteUrl: PrSiteUrl;
+  sha: GitSha;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -78,7 +97,12 @@ export function buildPrComment(options: PrImagesOptions): string {
   const imageRoot = `visual/${sha.slice(0, 12)}`;
   rmSync(join(siteDir, "visual"), { recursive: true, force: true });
 
-  const lines = [`Preview of ${sha}: ${siteUrl}`, "", "### Screenshots", ""];
+  const lines = [
+    `Preview of ${sha}: ${siteUrl.text}`,
+    "",
+    "### Screenshots",
+    "",
+  ];
   const results = readResults(captureDir);
   if (results === null) {
     lines.push("The build has no readable screenshot report.");
@@ -98,7 +122,7 @@ export function buildPrComment(options: PrImagesOptions): string {
     const target = join(siteDir, imageRoot, path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes);
-    return `${siteUrl}/${imageRoot}/${path}`;
+    return `${siteUrl.text}/${imageRoot}/${path}`;
   };
 
   const notCaptured: string[] = [];
@@ -113,7 +137,14 @@ export function buildPrComment(options: PrImagesOptions): string {
       rejected += 1;
       continue;
     }
-    const { host, variant, label, status } = result;
+    const host = parseHost(result.host);
+    const variant = parseVariantName(result.variant);
+    const label = parsePreviewLabel(result.label);
+    if (!host || !variant || !label) {
+      rejected += 1;
+      continue;
+    }
+    const { status } = result;
     const name = `\`${host}\` ${label} (\`${variant}\`)`;
     if (status !== "captured") {
       const error = result["error"];
@@ -174,8 +205,11 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
+  const parsedUrl = PrSiteUrl.parse(siteUrl);
+  const parsedSha = parseGitSha(sha);
+  if (!parsedUrl || !parsedSha) throw new Error("Invalid site URL or Git SHA");
   writeFileSync(
     commentPath,
-    buildPrComment({ captureDir, siteDir, siteUrl, sha }),
+    buildPrComment({ captureDir, siteDir, siteUrl: parsedUrl, sha: parsedSha }),
   );
 }

@@ -23,10 +23,33 @@ export interface PhaseTimingsMs {
   waitMs?: number;
 }
 
+export class WebDriverUrl {
+  private constructor(
+    readonly text: string,
+    readonly url: URL,
+  ) {}
+
+  static parse(text: string): WebDriverUrl {
+    return new WebDriverUrl(text, new URL(text));
+  }
+
+  toString(): string {
+    return this.text;
+  }
+
+  toJSON(): string {
+    return this.text;
+  }
+}
+
+export function parseWebDriverUrl(text: string): WebDriverUrl {
+  return WebDriverUrl.parse(text);
+}
+
 export interface CaptureError {
   kind: ErrorKind;
   message: string;
-  finalUrl: string;
+  finalUrl: WebDriverUrl;
   httpStatus: number | null;
   retryCount: number;
   phaseTimingsMs: PhaseTimingsMs;
@@ -51,21 +74,21 @@ const RECAPTCHA_NOTICE_PATTERN = /protected by (?:google )?recaptcha/gi;
 
 const LOCALE_SEGMENT_PATTERN = /^\/[a-z]{2}(?:[-_][a-z]{2})?(?=\/|$)/i;
 
-function pageIdentity(url: string): string {
-  const { hostname, pathname } = new URL(url);
-  const path = pathname.replace(LOCALE_SEGMENT_PATTERN, "").replace(/\/+$/, "");
-  return `${hostname.replace(/^www\./, "")}${path}`;
-}
-
 // Ignores scheme, `www.`, query, fragment, trailing slash, and locale prefix.
-function isSamePage(requestedUrl: string, finalUrl: string): boolean {
-  return pageIdentity(requestedUrl) === pageIdentity(finalUrl);
+function isSamePage(requestedUrl: URL, finalUrl: URL): boolean {
+  const normalizedPath = (url: URL) =>
+    url.pathname.replace(LOCALE_SEGMENT_PATTERN, "").replace(/\/+$/, "");
+  return (
+    requestedUrl.hostname.replace(/^www\./, "") ===
+      finalUrl.hostname.replace(/^www\./, "") &&
+    normalizedPath(requestedUrl) === normalizedPath(finalUrl)
+  );
 }
 
 export interface ClassificationInput {
   httpStatus: number | null;
-  requestedUrl?: string;
-  finalUrl?: string;
+  requestedUrl?: WebDriverUrl;
+  finalUrl?: WebDriverUrl;
   hasScriptChallenge?: boolean;
   title?: string;
   bodyText?: string;
@@ -134,12 +157,13 @@ export function classifyNavigationFailure(
   if (
     requestedUrl !== undefined &&
     finalUrl !== undefined &&
-    !isSamePage(requestedUrl, finalUrl)
+    !isSamePage(requestedUrl.url, finalUrl.url)
   ) {
     return {
       kind: "REDIRECTED",
       message:
-        input.message ?? `Requested ${requestedUrl} but landed on ${finalUrl}`,
+        input.message ??
+        `Requested ${requestedUrl.text} but landed on ${finalUrl.text}`,
       retryable: false,
     };
   }
@@ -172,13 +196,13 @@ async function findFreePort(): Promise<number> {
 }
 
 async function waitForGeckodriverReady(
-  baseUrl: string,
+  baseUrl: URL,
   timeoutMs = 10_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`${baseUrl}/status`);
+      const response = await fetch(`${baseUrl.origin}/status`);
       if (response.ok) {
         return;
       }
@@ -190,13 +214,25 @@ async function waitForGeckodriverReady(
   throw new Error(`geckodriver did not become ready within ${timeoutMs}ms`);
 }
 
-interface WebDriverResponse<T> {
-  value: T;
+type WebDriverSessionId = {
+  readonly kind: "webdriver-session";
+  readonly value: string;
+};
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-interface WebDriverErrorValue {
-  error?: string;
-  message?: string;
+function responseValue(json: unknown): unknown {
+  if (!record(json) || !("value" in json))
+    throw new Error("Invalid WebDriver response");
+  return json.value;
+}
+
+function errorField(value: unknown, field: string, fallback: string): string {
+  return record(value) && typeof value[field] === "string"
+    ? value[field]
+    : fallback;
 }
 
 export interface WebDriverLaunchOptions {
@@ -206,14 +242,14 @@ export interface WebDriverLaunchOptions {
 }
 
 export class WebDriverClient {
-  private readonly baseUrl: string;
-  private readonly sessionId: string;
+  private readonly baseUrl: URL;
+  private readonly sessionId: WebDriverSessionId;
   private readonly process: Bun.Subprocess;
   private closed = false;
 
   private constructor(
-    baseUrl: string,
-    sessionId: string,
+    baseUrl: URL,
+    sessionId: WebDriverSessionId,
     proc: Bun.Subprocess,
   ) {
     this.baseUrl = baseUrl;
@@ -225,7 +261,7 @@ export class WebDriverClient {
     options: WebDriverLaunchOptions,
   ): Promise<WebDriverClient> {
     const port = await findFreePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
+    const baseUrl = new URL(`http://127.0.0.1:${port}`);
     const headless = options.headless ?? true;
 
     const proc = Bun.spawn(
@@ -245,7 +281,7 @@ export class WebDriverClient {
         ? ["-headless", "--no-remote", "-profile", options.session.profileDir]
         : ["--no-remote", "-profile", options.session.profileDir];
 
-      const sessionResponse = await fetch(`${baseUrl}/session`, {
+      const sessionResponse = await fetch(`${baseUrl.origin}/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -261,18 +297,21 @@ export class WebDriverClient {
         }),
       });
 
-      const sessionJson = (await sessionResponse.json()) as WebDriverResponse<
-        { sessionId?: string } & WebDriverErrorValue
-      >;
-      if (!sessionResponse.ok || !sessionJson.value.sessionId) {
+      const value = responseValue(await sessionResponse.json());
+      if (
+        !sessionResponse.ok ||
+        !record(value) ||
+        typeof value.sessionId !== "string" ||
+        !value.sessionId
+      ) {
         throw new Error(
-          `Failed to create WebDriver session: ${sessionJson.value.message ?? sessionResponse.statusText}`,
+          `Failed to create WebDriver session: ${errorField(value, "message", sessionResponse.statusText)}`,
         );
       }
 
       const client = new WebDriverClient(
         baseUrl,
-        sessionJson.value.sessionId,
+        { kind: "webdriver-session", value: value.sessionId },
         proc,
       );
       await client.setTimeouts(NAVIGATION_TIMEOUT_MS);
@@ -284,13 +323,13 @@ export class WebDriverClient {
     }
   }
 
-  private async request<T>(
+  private async request(
     method: string,
     path: string,
     body?: unknown,
-  ): Promise<T> {
+  ): Promise<unknown> {
     const response = await fetch(
-      `${this.baseUrl}/session/${this.sessionId}${path}`,
+      `${this.baseUrl.origin}/session/${encodeURIComponent(this.sessionId.value)}${path}`,
       {
         method,
         ...(body !== undefined && {
@@ -299,15 +338,20 @@ export class WebDriverClient {
         }),
       },
     );
-    const json = (await response.json()) as WebDriverResponse<
-      T & WebDriverErrorValue
-    >;
+    const value = responseValue(await response.json());
     if (!response.ok) {
-      const errName = json.value?.error ?? "webdriver error";
-      const errMsg = json.value?.message ?? response.statusText;
-      throw new Error(`${errName}: ${errMsg}`);
+      throw new Error(
+        `${errorField(value, "error", "webdriver error")}: ${errorField(value, "message", response.statusText)}`,
+      );
     }
-    return json.value;
+    return value;
+  }
+
+  private async requestString(method: string, path: string): Promise<string> {
+    const value = await this.request(method, path);
+    if (typeof value !== "string")
+      throw new Error("Invalid WebDriver string response");
+    return value;
   }
 
   async setTimeouts(pageLoadMs: number): Promise<void> {
@@ -322,9 +366,15 @@ export class WebDriverClient {
       width: targetWidth,
       height: targetHeight,
     });
-    const chromeDelta = await this.executeScript<{ dw: number; dh: number }>(
+    const chromeDelta = await this.executeScript(
       "return { dw: window.outerWidth - window.innerWidth, dh: window.outerHeight - window.innerHeight };",
     );
+    if (
+      !record(chromeDelta) ||
+      typeof chromeDelta.dw !== "number" ||
+      typeof chromeDelta.dh !== "number"
+    )
+      throw new Error("Invalid WebDriver viewport response");
     if (chromeDelta.dw !== 0 || chromeDelta.dh !== 0) {
       await this.request("POST", "/window/rect", {
         width: targetWidth + chromeDelta.dw,
@@ -333,26 +383,29 @@ export class WebDriverClient {
     }
   }
 
-  async navigate(url: string): Promise<void> {
-    await this.request("POST", "/url", { url });
+  async navigate(url: URL | WebDriverUrl): Promise<void> {
+    await this.request("POST", "/url", { url: url.toString() });
   }
 
-  async getCurrentUrl(): Promise<string> {
-    return await this.request<string>("GET", "/url");
+  async getCurrentUrl(): Promise<WebDriverUrl> {
+    return parseWebDriverUrl(await this.requestString("GET", "/url"));
   }
 
   async getTitle(): Promise<string> {
-    return await this.request<string>("GET", "/title");
+    return await this.requestString("GET", "/title");
   }
 
-  async executeScript<T>(script: string, args: unknown[] = []): Promise<T> {
-    return await this.request<T>("POST", "/execute/sync", { script, args });
+  async executeScript(script: string, args: unknown[] = []): Promise<unknown> {
+    return await this.request("POST", "/execute/sync", { script, args });
   }
 
   async getHttpStatus(): Promise<number | null> {
-    return await this.executeScript<number | null>(
+    const value = await this.executeScript(
       'const nav = performance.getEntriesByType("navigation")[0]; return nav && typeof nav.responseStatus === "number" ? nav.responseStatus : null;',
     );
+    if (value !== null && typeof value !== "number")
+      throw new Error("Invalid WebDriver status response");
+    return value;
   }
 
   async waitForSelector(
@@ -361,7 +414,7 @@ export class WebDriverClient {
   ): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (true) {
-      const found = await this.executeScript<boolean>(
+      const found = await this.executeScript(
         "return document.querySelector(arguments[0]) !== null;",
         [selector],
       );
@@ -376,23 +429,20 @@ export class WebDriverClient {
   }
 
   async takeScreenshot(): Promise<Uint8Array> {
-    const base64 = await this.request<string>("GET", "/screenshot");
+    const base64 = await this.requestString("GET", "/screenshot");
     return Uint8Array.from(Buffer.from(base64, "base64"));
   }
 
   async hoverSelector(selector: string): Promise<void> {
-    const element = await this.request<Record<string, string>>(
-      "POST",
-      "/element",
-      {
-        using: "css selector",
-        value: selector,
-      },
-    );
+    const element = await this.request("POST", "/element", {
+      using: "css selector",
+      value: selector,
+    });
+    if (!record(element)) throw new Error("Invalid WebDriver element response");
     const elementId =
       element["element-6066-11e4-a52e-4f735466cecf"] ??
       Object.values(element)[0];
-    if (!elementId) {
+    if (typeof elementId !== "string" || !elementId) {
       throw new Error(`Element not found for hover selector: ${selector}`);
     }
     await this.request("POST", "/actions", {

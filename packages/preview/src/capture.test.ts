@@ -2,8 +2,20 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  parseHost,
+  parseHttpsUrl,
+  parsePreviewLabel,
+  parseVariantName,
+} from "@ubdf/schema";
 import type { CaptureDriver, PassOutcome } from "./capture.ts";
-import { executePassForTargets } from "./capture.ts";
+import { executePassForTargets, targetKey } from "./capture.ts";
+import { parseWebDriverUrl } from "./webdriver.ts";
+
+function required<T>(value: T | null): T {
+  if (value === null) throw new Error("Invalid test fixture");
+  return value;
+}
 
 const tempDirs: string[] = [];
 
@@ -18,6 +30,7 @@ interface FakePage {
   urlAfterWait?: string;
   selectorAppears?: boolean;
   scriptChallenge?: boolean;
+  currentUrlFails?: boolean;
 }
 
 async function capturePage(
@@ -39,7 +52,10 @@ async function capturePage(
       navigations += 1;
       currentUrl = page.finalUrl;
     },
-    getCurrentUrl: async () => currentUrl,
+    getCurrentUrl: async () => {
+      if (page.currentUrlFails) throw new Error("URL unavailable");
+      return parseWebDriverUrl(currentUrl);
+    },
     getTitle: async () => "Example",
     getHttpStatus: async () => 200,
     executeScript: (async (script: string) =>
@@ -61,10 +77,10 @@ async function capturePage(
       pass: "raw",
       targets: [
         {
-          host: "example.com",
-          variant: "dark",
-          label: "home",
-          url: requestedUrl,
+          host: required(parseHost("example.com")),
+          variant: required(parseVariantName("dark")),
+          label: required(parsePreviewLabel("home")),
+          url: required(parseHttpsUrl(requestedUrl)).text,
           ...(waitFor !== undefined ? { waitFor } : {}),
         },
       ],
@@ -91,13 +107,39 @@ async function capturePage(
     },
   );
   return {
-    outcome: outcomes.get("example.com/dark/home"),
+    outcome: outcomes.get(
+      targetKey({
+        host: required(parseHost("example.com")),
+        variant: required(parseVariantName("dark")),
+        label: required(parsePreviewLabel("home")),
+      }),
+    ),
     navigations,
     outDir,
   };
 }
 
 describe("captures that miss the expected content", () => {
+  test("preserves exact requested and final URL text in redirect errors", async () => {
+    const requested = "https://EXAMPLE.com/%7Estart";
+    const finalUrl = "https://EXAMPLE.com/%7Elogin";
+    const { outcome } = await capturePage(requested, { finalUrl });
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: { message: `Requested ${requested} but landed on ${finalUrl}` },
+    });
+    expect(JSON.stringify(outcome)).toContain(`"finalUrl":"${finalUrl}"`);
+  });
+
+  test("preserves requested URL text when browser URL lookup fails", async () => {
+    const requested = "https://EXAMPLE.com/%7Estart";
+    const { outcome } = await capturePage(
+      requested,
+      { finalUrl: requested, currentUrlFails: true, selectorAppears: false },
+      "#missing",
+    );
+    expect(JSON.stringify(outcome)).toContain(`"finalUrl":"${requested}"`);
+  });
   test.each([
     [
       "login path on the same host",
@@ -122,7 +164,7 @@ describe("captures that miss the expected content", () => {
       ok: false,
       error: {
         kind: "REDIRECTED",
-        finalUrl,
+        finalUrl: parseWebDriverUrl(finalUrl),
         retryCount: 0,
         failureScreenshotPath: "example.com/dark/home/failure-raw.png",
       },
@@ -144,7 +186,10 @@ describe("captures that miss the expected content", () => {
     );
     expect(outcome).toMatchObject({
       ok: false,
-      error: { kind: "REDIRECTED", finalUrl: "https://example.com/login" },
+      error: {
+        kind: "REDIRECTED",
+        finalUrl: parseWebDriverUrl("https://example.com/login"),
+      },
     });
   });
 

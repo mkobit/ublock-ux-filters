@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseHttpsUrl } from "@ubdf/schema";
 import type { CanaryDriver } from "./canary.ts";
 import {
   CANARY_EXPECTED_COLOR,
@@ -7,6 +8,11 @@ import {
   verifyCanary,
 } from "./canary.ts";
 import { CaptureFailureError } from "./webdriver.ts";
+
+function required<T>(value: T | null): T {
+  if (value === null) throw new Error("Invalid test fixture");
+  return value;
+}
 
 describe("startCanaryServer", () => {
   test("serves canary HTML at /canary and 404 elsewhere", async () => {
@@ -31,7 +37,7 @@ describe("verifyCanary", () => {
     const navigated: string[] = [];
     const driver: CanaryDriver = {
       async navigate(url) {
-        navigated.push(url);
+        navigated.push(url.toString());
       },
       async executeScript<T>() {
         return CANARY_EXPECTED_COLOR as T;
@@ -92,8 +98,8 @@ describe("verifyCanary", () => {
 describe("startPreviewGate", () => {
   test("serves one local page per target that opens the target after the canary applies", async () => {
     const gate = startPreviewGate([
-      "https://example.com/one",
-      "https://example.com/two?a=</script>",
+      required(parseHttpsUrl("https://example.com/one")).text,
+      required(parseHttpsUrl("https://example.com/two?a=</script>")).text,
     ]);
     try {
       const pages = await Promise.all(

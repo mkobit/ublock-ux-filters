@@ -65,14 +65,28 @@ export interface HostMeta {
   preview?: PreviewMeta;
 }
 
-export interface BundleMeta {
+interface BundleMetaBase {
   name: BundleName;
   description: string;
-  mode: "all-defaults" | "tag" | "explicit";
-  tag?: Tag;
-  include?: FilterName[];
   exclude?: FilterName[];
 }
+
+export type BundleMeta =
+  | (BundleMetaBase & {
+      mode: "all-defaults";
+      tag?: never;
+      include?: FilterName[];
+    })
+  | (BundleMetaBase & {
+      mode: "tag";
+      tag: Tag;
+      include?: FilterName[];
+    })
+  | (BundleMetaBase & {
+      mode: "explicit";
+      tag?: never;
+      include: [FilterName, ...FilterName[]];
+    });
 
 export function stripFragmentHeaders(fragment: string): string {
   return fragment
@@ -371,29 +385,39 @@ export function parseBundleMeta(value: unknown, fileStem: string): BundleMeta {
     return invalid("mode", "all-defaults, tag, or explicit");
   }
 
-  const result: BundleMeta = {
-    name,
-    description: readText(raw.description, "description"),
-    mode,
-  };
-  if (mode === "tag") {
-    result.tag = readTag(raw.tag, "tag");
-  } else if (raw.tag !== undefined) {
+  const description = readText(raw.description, "description");
+  const tag = mode === "tag" ? readTag(raw.tag, "tag") : undefined;
+  if (mode !== "tag" && raw.tag !== undefined) {
     return invalid("tag", "omitted unless mode is tag");
   }
+  const include =
+    mode === "explicit" || raw.include !== undefined
+      ? readList(raw.include, "include", readFilterToken)
+      : undefined;
+  const exclude =
+    raw.exclude === undefined
+      ? undefined
+      : readList(raw.exclude, "exclude", readFilterToken);
+  const base = {
+    name,
+    description,
+    ...(include === undefined ? {} : { include }),
+    ...(exclude === undefined ? {} : { exclude }),
+  };
+
+  if (mode === "tag") {
+    if (tag === undefined)
+      return invalid("tag", "a valid tag when mode is tag");
+    return { ...base, mode, tag };
+  }
   if (mode === "explicit") {
-    const include = readList(raw.include, "include", readFilterToken);
-    if (include.length === 0) {
+    const [first, ...rest] = include ?? [];
+    if (first === undefined) {
       return invalid("include", "a nonempty array when mode is explicit");
     }
-    result.include = include;
-  } else if (raw.include !== undefined) {
-    result.include = readList(raw.include, "include", readFilterToken);
+    return { ...base, mode, include: [first, ...rest] };
   }
-  if (raw.exclude !== undefined) {
-    result.exclude = readList(raw.exclude, "exclude", readFilterToken);
-  }
-  return result;
+  return { ...base, mode };
 }
 
 export interface SelectionCatalog {

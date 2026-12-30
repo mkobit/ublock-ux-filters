@@ -350,6 +350,24 @@ describe("Bundle descriptors", () => {
     });
   });
 
+  test("Allows optional inclusions in all-defaults mode", () => {
+    expect<unknown>(
+      parseBundleMeta(
+        {
+          ...set,
+          mode: "all-defaults",
+          include: ["ebay.com"],
+        },
+        "dark-mode",
+      ),
+    ).toEqual({
+      name: "dark-mode",
+      description: "Dark themes",
+      mode: "all-defaults",
+      include: [{ kind: "site", host: "ebay.com" }],
+    });
+  });
+
   test("Preserves a tag and exclusions", () => {
     expect<unknown>(
       parseBundleMeta(
@@ -370,6 +388,26 @@ describe("Bundle descriptors", () => {
         { kind: "site", host: "ebay.com" },
         { kind: "filter", id: "news.ycombinator.com/base" },
       ],
+    });
+  });
+
+  test("Allows optional inclusions in tag mode", () => {
+    expect<unknown>(
+      parseBundleMeta(
+        {
+          ...set,
+          mode: "tag",
+          tag: "dark-mode",
+          include: ["ebay.com"],
+        },
+        "dark-mode",
+      ),
+    ).toEqual({
+      name: "dark-mode",
+      description: "Dark themes",
+      mode: "tag",
+      tag: "dark-mode",
+      include: [{ kind: "site", host: "ebay.com" }],
     });
   });
 

@@ -637,14 +637,24 @@ function selectMembers(
   for (const { host, default_variant: variant } of hosts.values()) {
     if (variant !== undefined) defaults.set(host, filterId(host, variant));
   }
-  const start =
-    bundle.mode === "all-defaults"
-      ? [...defaults.values()]
-      : bundle.mode === "tag"
-        ? [...entries.values()]
-            .filter((entry) => entry.tags.includes(bundle.tag!))
-            .map((entry) => entry.id)
-        : [];
+  let start: FilterId[];
+  switch (bundle.mode) {
+    case "all-defaults":
+      start = [...defaults.values()];
+      break;
+    case "tag":
+      start = [...entries.values()]
+        .filter((entry) => entry.tags.includes(bundle.tag))
+        .map((entry) => entry.id);
+      break;
+    case "explicit":
+      start = [];
+      break;
+    default: {
+      const exhaustive: never = bundle;
+      throw new Error(`Unsupported bundle mode: ${String(exhaustive)}`);
+    }
+  }
   const { ids, unknown } = selectFilters(
     { ids: new Set(entries.keys()), defaults, aliases },
     start,

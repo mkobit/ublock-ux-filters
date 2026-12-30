@@ -44,7 +44,7 @@ Copy one of these URLs, or browse the [web catalog](https://ublock-ux-filters.mk
   A host alone selects its default filter. To select a different one, use `<host>::<variant>`. The web catalog can build this URL for you.
 
 Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
-Public GitHub Releases remain paused.
+For a version that never changes, use a [GitHub release](#subscription-publishing).
 
 ### Install a list
 
@@ -225,11 +225,13 @@ The redirect check ignores the scheme, `www.`, query, fragment, trailing slash, 
 
 ## Subscription publishing
 
-> **Status: Paused.** Primary serving is Cloudflare Workers Static Assets (configured in [`wrangler.jsonc`](wrangler.jsonc)). Public GitHub Releases remain paused while repository automation, validation, build harness, CI/CD, and serving infrastructure are bootstrapped and aligned. Do not trigger or publish GitHub releases until the bootstrap workstream is complete.
+Cloudflare serves the latest lists, and each merge to `main` updates them.
+Subscribe to those URLs to get updates.
+GitHub Releases keep a permanent copy of each version.
 
-Each GitHub release contains all manifest-listed subscription files and `dist-bundle.tar.gz`.
-After the first public release, use the [latest `all-defaults.txt` URL](https://github.com/mkobit/ublock-ux-filters/releases/latest/download/all-defaults.txt) to receive updates.
-To pin a subscription to a version, use `https://github.com/mkobit/ublock-ux-filters/releases/download/<tag>/all-defaults.txt`.
+Each [release](https://github.com/mkobit/ublock-ux-filters/releases) contains the subscription lists and `dist-bundle.tar.gz`, which also has the single filters and the manifest.
+Releases are [immutable](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases): the files and the tag cannot change after publication.
+To stay on one version, subscribe to `https://github.com/mkobit/ublock-ux-filters/releases/download/<tag>/all-defaults.txt`.
 
 ### Release versions
 
@@ -241,26 +243,19 @@ Subscription releases use unprefixed `YEAR.DATE.SEQUENCE` daily UTC [CalVer](htt
 
 For example, `2027.105.2` is the second release on January 5, 2027 UTC.
 
-### Plan a release
-
-To start a release, squash merge a pull request with a Conventional Commit subject such as `feat: Add a filter`.
-Add a `Release-As: YEAR.DATE.SEQUENCE` trailer after a blank line in the squash commit body (for example, `Release-As: 2027.105.1` for the first release on January 5, 2027 UTC).
-Subsequent eligible changes update the same release pull request, which records the proposed version and reuses it on retries.
-
-To start CI automatically, set the `RELEASE_PLEASE_TOKEN` secret to a fine-grained personal access token for this repository with write access to contents and pull requests.
-With the default `GITHUB_TOKEN`, enable **Allow GitHub Actions to create and approve pull requests** in repository Actions settings and approve the generated CI run after creation or updates. [GitHub token documentation](https://docs.github.com/en/actions/concepts/security/github_token)
-
 ### Publish a release
 
-Review the generated pull request and squash merge it after CI passes.
-The [release workflow](.github/workflows/release.yml) builds its exact merge commit and stages the assets before creating the draft.
-It checks the uploaded asset digests before publishing the release and creating the tag.
-It then checks the tag commit and downloads `all-defaults.txt` from the versioned and latest URLs to check the bytes.
-If a step fails, rerun the same workflow.
-The workflow reuses the version recorded in the release pull request, checks existing assets before publication, and preserves published assets on a retry.
+The [release workflow](.github/workflows/release.yml) runs on each merge to `main`.
+It compares the built lists with the latest release and ignores the `! Version:` header.
+If the lists changed, it uploads the files to a draft, checks their digests, and publishes the next version.
+If only docs or tools changed, it makes no release.
 
-Keep the [manual draft for `2026.12.11`](https://github.com/mkobit/ublock-ux-filters/releases/tag/untagged-e5e872cde57516f2daaa) and existing production tags.
-Automated `YEAR.DATE.SEQUENCE` releases use a distinct format, so existing tags and drafts stay intact.
+If a run fails, rerun it.
+A rerun finishes the same draft, and it does not publish a commit twice or publish an older commit over a newer one.
+
+Only the `publish` job can write to the repository.
+It uses the GitHub environment `release`, which permits `main` only and has no secrets.
+Do not install packages or run build code in that job.
 
 ### Stage assets locally
 

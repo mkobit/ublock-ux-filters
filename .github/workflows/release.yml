@@ -42,6 +42,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The environment permits the main branch only and has no secrets.
+    environment: release
     permissions:
       contents: write
     steps:

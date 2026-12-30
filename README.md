@@ -254,6 +254,7 @@ If a run fails, rerun it.
 A rerun finishes the same draft, and it does not publish a commit twice or publish an older commit over a newer one.
 
 Only the `publish` job can write to the repository.
+It uses the GitHub environment `release`, which permits `main` only and has no secrets.
 Do not install packages or run build code in that job.
 
 ### Stage assets locally

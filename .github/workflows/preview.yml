@@ -92,9 +92,26 @@ jobs:
           path: dist-web
           run-id: ${{ needs.select.outputs.run }}
           github-token: ${{ github.token }}
+      - name: Download the screenshots
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: visual-capture
+          path: ${{ runner.temp }}/visual-capture
+          run-id: ${{ needs.select.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Reject symbolic links
         if: steps.download.outcome == 'success'
         run: test -z "$(find dist-web -type l)"
+      # The script on main copies only checked PNG files. PREVIEW_URL is replaced after the deployment.
+      - name: Add the screenshots to the preview
+        if: steps.download.outcome == 'success'
+        env:
+          SHA: ${{ needs.select.outputs.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/visual-capture"
+          bun packages/preview/src/pr-images.ts "$RUNNER_TEMP/visual-capture" dist-web PREVIEW_URL "$SHA" "$RUNNER_TEMP/comment.md"
       - name: Deploy the preview
         id: deploy
         if: steps.download.outcome == 'success'
@@ -111,15 +128,15 @@ jobs:
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      - name: Comment the preview address
+      - name: Comment the preview address and screenshots
         if: steps.deploy.outputs.url != ''
         env:
           GH_TOKEN: ${{ github.token }}
           URL: ${{ steps.deploy.outputs.url }}
-          SHA: ${{ needs.select.outputs.sha }}
         run: |
-          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --edit-last --create-if-none \
-            --body "Preview of $SHA: $URL"
+          set -euo pipefail
+          sed -i "s|PREVIEW_URL|$URL|g" "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
 
   cleanup:
     if: github.event.workflow_run.name == 'Preview signal'

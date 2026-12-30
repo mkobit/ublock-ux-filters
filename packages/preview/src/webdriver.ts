@@ -13,6 +13,7 @@ export type ErrorKind =
   | "UBO_LOAD_ERROR"
   | "BOT_CHALLENGE"
   | "HTTP_ERROR"
+  | "REDIRECTED"
   | "NAVIGATION_TIMEOUT"
   | "SELECTOR_TIMEOUT";
 
@@ -45,17 +46,40 @@ export class CaptureFailureError extends Error {
 const BOT_CHALLENGE_PATTERN =
   /captcha|verify you are human|access denied|attention required/i;
 
+const LOCALE_SEGMENT_PATTERN = /^\/[a-z]{2}(?:[-_][a-z]{2})?(?=\/|$)/i;
+
+function pageIdentity(url: string): string {
+  const { hostname, pathname } = new URL(url);
+  const path = pathname.replace(LOCALE_SEGMENT_PATTERN, "").replace(/\/+$/, "");
+  return `${hostname.replace(/^www\./, "")}${path}`;
+}
+
+// Ignores scheme, `www.`, query, fragment, trailing slash, and locale prefix.
+function isSamePage(requestedUrl: string, finalUrl: string): boolean {
+  return pageIdentity(requestedUrl) === pageIdentity(finalUrl);
+}
+
 export interface ClassificationInput {
   httpStatus: number | null;
+  requestedUrl?: string;
+  finalUrl?: string;
+  hasScriptChallenge?: boolean;
   title?: string;
   bodyText?: string;
   timedOutPhase?: "navigation" | "selector";
   message?: string;
 }
 
+export interface NavigationFailure {
+  kind: ErrorKind;
+  message: string;
+  // False when a retry cannot help, or would only step past a bot challenge.
+  retryable?: boolean;
+}
+
 export function classifyNavigationFailure(
   input: ClassificationInput,
-): { kind: ErrorKind; message: string } | null {
+): NavigationFailure | null {
   if (input.timedOutPhase === "navigation") {
     return {
       kind: "NAVIGATION_TIMEOUT",
@@ -88,10 +112,32 @@ export function classifyNavigationFailure(
     };
   }
 
+  if (input.hasScriptChallenge) {
+    return {
+      kind: "BOT_CHALLENGE",
+      message: input.message ?? "JavaScript bot challenge detected",
+      retryable: false,
+    };
+  }
+
   if (httpStatus !== null && httpStatus >= 400) {
     return {
       kind: "HTTP_ERROR",
       message: input.message ?? `HTTP error ${httpStatus}`,
+    };
+  }
+
+  const { requestedUrl, finalUrl } = input;
+  if (
+    requestedUrl !== undefined &&
+    finalUrl !== undefined &&
+    !isSamePage(requestedUrl, finalUrl)
+  ) {
+    return {
+      kind: "REDIRECTED",
+      message:
+        input.message ?? `Requested ${requestedUrl} but landed on ${finalUrl}`,
+      retryable: false,
     };
   }
 

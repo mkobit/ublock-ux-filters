@@ -524,13 +524,16 @@ describe("Filter selection", () => {
     expect(select(["b.example"], [], []).ids).toEqual(["b.example::x"]);
   });
 
-  test("an included filter replaces the bundle's filters for that site only", () => {
+  test("include keeps the filters that the bundle has for that site", () => {
     expect(select(["a.example::y"]).ids).toEqual([
+      "a.example::x",
       "a.example::y",
       "b.example::x",
     ]);
-    expect(select(["a.example::x", "a.example::y"]).ids).toEqual([
-      "a.example::x",
+  });
+
+  test("include and exclude together replace one filter with another", () => {
+    expect(select(["a.example::y"], ["a.example::x"]).ids).toEqual([
       "a.example::y",
       "b.example::x",
     ]);
@@ -540,9 +543,7 @@ describe("Filter selection", () => {
     expect(select(["a.example::y"], ["a.example"]).ids).toEqual([
       "b.example::x",
     ]);
-    expect(
-      select(["a.example::x", "a.example::y"], ["a.example::x"]).ids,
-    ).toEqual(["a.example::y", "b.example::x"]);
+    expect(select(["a.example::y"], ["a.example::y"]).ids).toEqual(bundle);
   });
 
   test("the order and number of names do not change the result", () => {

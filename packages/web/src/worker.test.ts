@@ -131,6 +131,50 @@ describe("bundle endpoint", () => {
     ).toEqual(["news.example##.clean"]);
   });
 
+  it("adds a second filter to a site that already has one", async () => {
+    expect(
+      await rules(
+        "/bundles/none?include=news.example::clean,news.example::dark",
+      ),
+    ).toEqual([
+      "news.example##.clean",
+      "shared.example##.base",
+      "news.example##.dark",
+    ]);
+  });
+
+  it("answers 304 when the client has the same rules", async () => {
+    const paths = [
+      "/bundles/dark",
+      "/bundles/none?include=news.example,shop.example",
+    ];
+    for (const path of paths) {
+      const etag = (await get(path)).headers.get("ETag") ?? "";
+      expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
+      for (const sent of [etag, `"old", W/${etag}`]) {
+        const again = await get(path, createEnv(), {
+          headers: { "If-None-Match": sent },
+        });
+        expect(again.status).toBe(304);
+        expect(await again.text()).toBe("");
+        expect(again.headers.get("ETag")).toBe(etag);
+        expect(again.headers.get("Cache-Control")).toBe("public, max-age=300");
+      }
+      const changed = await get(path, createEnv(), {
+        headers: { "If-None-Match": '"old"' },
+      });
+      expect(changed.status).toBe(200);
+    }
+  });
+
+  it("gives the same ETag when only the order of names changes", async () => {
+    const tag = async (query: string) =>
+      (await get(`/bundles/none?${query}`)).headers.get("ETag");
+    expect(await tag("include=news.example,shop.example")).toBe(
+      await tag("_=5&include=shop.example&include=news.example,news.example"),
+    );
+  });
+
   it("puts the filters that a filter needs before it", async () => {
     expect(await rules("/bundles/none?include=news.example::dark")).toEqual([
       "shared.example##.base",

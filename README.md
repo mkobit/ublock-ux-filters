@@ -54,12 +54,13 @@ Start with a bundle, then change it with `include` and `exclude`:
 The result is simple set math, so the order of names does not matter:
 
 ```text
-result = ((bundle − sites named in include) ∪ include) − exclude
+result = (bundle ∪ include) − exclude
 ```
 
 - `none` is the empty bundle.
 - `host::variant` names one filter. A host alone means its default filter in `include`, and all its filters in `exclude`.
-- An included filter replaces the filters that the bundle has for that site. To use two filters for one site, name both.
+- `include` only adds. To use two filters for one site, name both: `include=site.com::one,site.com::two`.
+- To replace a filter, add one and remove the other: `include=site.com::two&exclude=site.com::one`.
 - `exclude` always wins.
 - Unknown names are skipped and listed at the top of the file, so a removed filter does not stop your updates. If no filters are left, the address returns an error.
 

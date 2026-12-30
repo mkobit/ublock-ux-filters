@@ -482,11 +482,10 @@ function siteOf(id: string): string {
 /**
  * Selects filters with set math, so the order of names does not matter:
  *
- *   result = ((bundle - sites(include)) + include) - exclude
+ *   result = (bundle + include) - exclude
  *
  * A name is `host::variant`, or `host`. In `include`, a host means its default filter.
- * In `exclude`, a host means all its filters. `sites(include)` is every filter of
- * each site that `include` names, so an included filter replaces the bundle's choice.
+ * In `exclude`, a host means all its filters.
  */
 export function selectFilters(
   catalog: SelectionCatalog,
@@ -519,9 +518,7 @@ export function selectFilters(
   const excluded = resolve(exclude, (host) =>
     [...catalog.ids].filter((id) => siteOf(id) === host),
   );
-  const replacedSites = new Set([...included].map(siteOf));
-  const kept = [...bundle].filter((id) => !replacedSites.has(siteOf(id)));
-  const ids = [...new Set([...kept, ...included])]
+  const ids = [...new Set([...bundle, ...included])]
     .filter((id) => !excluded.has(id))
     .sort();
   return { ids, unknown: [...unknown].sort() };

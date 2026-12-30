@@ -38,6 +38,22 @@ function textResponse(
   return new Response(body, { status, headers });
 }
 
+// The same rules give the same ETag, so a client that has them gets a short 304 answer.
+async function listResponse(request: Request, body: string): Promise<Response> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)),
+  );
+  const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0"));
+  const etag = `"${hash.join("")}"`;
+  const headers = { "Cache-Control": LIST_CACHE_CONTROL, ETag: etag };
+  const known = (request.headers.get("If-None-Match") ?? "")
+    .split(",")
+    .map((tag) => tag.trim().replace(/^W\//, ""));
+  return known.includes(etag) || known.includes("*")
+    ? textResponse(null, 304, headers)
+    : textResponse(body, 200, headers);
+}
+
 function readNames(params: URLSearchParams, key: string): string[] {
   const names = params
     .getAll(key)
@@ -107,6 +123,7 @@ function withDependencies(
 async function composeBundle(
   name: string,
   url: URL,
+  request: Request,
   env: WorkerEnv,
 ): Promise<Response> {
   const include = readNames(url.searchParams, "include");
@@ -132,7 +149,7 @@ async function composeBundle(
     const text = await readAsset(url.href, bundle.path, env.ASSETS);
     return text === null
       ? textResponse(`Failed to load bundle ${name}.\n`, 500)
-      : textResponse(text, 200, { "Cache-Control": LIST_CACHE_CONTROL });
+      : listResponse(request, text);
   }
 
   const defaults = new Map<string, string>();
@@ -192,9 +209,7 @@ async function composeBundle(
   const rules = fragments
     .map((text) => stripFragmentHeaders(text ?? ""))
     .join("");
-  return textResponse(`${header}\n\n${rules}`, 200, {
-    "Cache-Control": LIST_CACHE_CONTROL,
-  });
+  return listResponse(request, `${header}\n\n${rules}`);
 }
 
 async function handleRequest(
@@ -213,7 +228,7 @@ async function handleRequest(
     return textResponse("Method Not Allowed.\n", 405, { Allow: "GET, HEAD" });
   }
   const name = url.pathname.slice(BUNDLE_ROOT.length);
-  const response = await composeBundle(name, url, env);
+  const response = await composeBundle(name, url, request, env);
   return request.method === "HEAD"
     ? new Response(null, { status: response.status, headers: response.headers })
     : response;

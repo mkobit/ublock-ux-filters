@@ -64,7 +64,7 @@ export interface CaptureRunnerDependencies {
 export function targetKey(
   target: Pick<CaptureTargetSpec, "host" | "variant" | "label">,
 ): string {
-  return `${target.host}::${target.variant}::${target.label}`;
+  return `${target.host}/${target.variant}/${target.label}`;
 }
 
 function isTimeoutMessage(message: string): boolean {

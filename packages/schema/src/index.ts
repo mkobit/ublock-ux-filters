@@ -1,4 +1,4 @@
-export type CanonicalFilterId = `${string}::${string}`;
+export type CanonicalFilterId = `${string}/${string}`;
 
 export interface VariantMeta {
   file: string;
@@ -188,7 +188,7 @@ function readList<T>(
 export function splitFilterToken(
   raw: string,
 ): { host: string; variant?: string } | null {
-  const [host, variant, extra] = raw.split("::");
+  const [host, variant, extra] = raw.split("/");
   if (host === undefined || !isHost(host) || extra !== undefined) {
     return null;
   }
@@ -201,7 +201,7 @@ export function splitFilterToken(
 function readFilterToken(value: unknown, field: string): string {
   const token = readText(value, field);
   if (splitFilterToken(token) === null) {
-    return invalid(field, "a host or host::variant");
+    return invalid(field, "a host or host/variant");
   }
   return token;
 }
@@ -209,9 +209,9 @@ function readFilterToken(value: unknown, field: string): string {
 function readInclude(value: unknown, field: string): CanonicalFilterId {
   const token = splitFilterToken(readText(value, field));
   if (token?.variant === undefined) {
-    return invalid(field, "a host::variant");
+    return invalid(field, "a host/variant");
   }
-  return `${token.host}::${token.variant}`;
+  return `${token.host}/${token.variant}`;
 }
 
 function readVariant(value: unknown, field: string): VariantMeta {
@@ -355,7 +355,7 @@ function readPreview(value: unknown, allowedDomains: string[]): PreviewMeta {
 function readAlias(value: unknown, field: string): string {
   const alias = readText(value, field);
   if (!slug.test(alias) && splitFilterToken(alias)?.variant === undefined) {
-    return invalid(field, "a variant or host::variant");
+    return invalid(field, "a variant or host/variant");
   }
   return alias;
 }
@@ -476,7 +476,7 @@ export interface Selection {
 }
 
 function siteOf(id: string): string {
-  return id.split("::", 1)[0] ?? id;
+  return id.split("/", 1)[0] ?? id;
 }
 
 /**
@@ -484,7 +484,7 @@ function siteOf(id: string): string {
  *
  *   result = (bundle + include) - exclude
  *
- * A name is `host::variant`, or `host`. In `include`, a host means its default filter.
+ * A name is `host/variant`, or `host`. In `include`, a host means its default filter.
  * In `exclude`, a host means all its filters.
  */
 export function selectFilters(
@@ -504,7 +504,7 @@ export function selectFilters(
   ) => {
     const ids = new Set<string>();
     for (const name of names) {
-      const found = name.includes("::") ? current(name) : idsOfHost(name);
+      const found = name.includes("/") ? current(name) : idsOfHost(name);
       if (found.length === 0) unknown.add(name);
       for (const id of found) ids.add(id);
     }

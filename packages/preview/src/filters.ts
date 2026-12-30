@@ -44,7 +44,7 @@ function tryComposeFromDist(
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
     const entries = buildEntriesMap(manifest);
-    const id: CanonicalFilterId = `${host}::${variant}`;
+    const id: CanonicalFilterId = `${host}/${variant}`;
     if (!entries.has(id)) {
       return {
         ok: false,
@@ -84,7 +84,7 @@ function tryComposeFromDist(
 }
 
 /**
- * Loads composed filter rules for `host::variant` in subscription composition order.
+ * Loads composed filter rules for `host/variant` in subscription composition order.
  */
 export function loadComposedVariantRules(
   distDir: string,
@@ -128,7 +128,7 @@ export function loadFilterTextForCapture(
 }
 
 /**
- * Returns all transitive filter IDs (dependencies and self) for `host::variant`.
+ * Returns all transitive filter IDs (dependencies and self) for `host/variant`.
  */
 export function getTransitiveVariantIds(
   distDir: string,
@@ -136,7 +136,7 @@ export function getTransitiveVariantIds(
   variant: string,
   loadHostMeta: (hostName: string) => HostMeta | undefined,
 ): CanonicalFilterId[] {
-  const id: CanonicalFilterId = `${host}::${variant}`;
+  const id: CanonicalFilterId = `${host}/${variant}`;
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
     const entries = buildEntriesMap(manifest);
@@ -151,12 +151,12 @@ export function getTransitiveVariantIds(
       return;
     }
     visited.add(currentId);
-    const sepIndex = currentId.indexOf("::");
+    const sepIndex = currentId.indexOf("/");
     if (sepIndex <= 0) {
       return;
     }
     const currentHost = currentId.slice(0, sepIndex);
-    const currentVariant = currentId.slice(sepIndex + 2);
+    const currentVariant = currentId.slice(sepIndex + 1);
     const meta = loadHostMeta(currentHost);
     const includes = meta?.variants[currentVariant]?.includes ?? [];
     for (const includeId of includes) {

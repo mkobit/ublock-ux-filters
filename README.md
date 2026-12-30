@@ -17,7 +17,7 @@ The compiler generates two bundles:
 - [`dark-mode`](bundles/dark-mode.toml) selects every variant tagged `dark-mode` (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
 
 Both bundles include the three dark-mode variants (`costco.com`, `ebay.com`, and `news.ycombinator.com`).
-`all-defaults` also includes `reddit.com::no-login-modals`.
+`all-defaults` also includes `reddit.com/no-login-modals`.
 
 ## Use the lists in uBlock Origin
 
@@ -47,7 +47,7 @@ Start with a bundle, then change it with `include` and `exclude`:
 
 ```text
 /bundles/dark-mode?exclude=costco.com
-/bundles/all-defaults?include=reddit.com::no-login-modals&exclude=ebay.com
+/bundles/all-defaults?include=reddit.com/no-login-modals&exclude=ebay.com
 /bundles/none?include=ebay.com,reddit.com
 ```
 
@@ -58,10 +58,10 @@ result = (bundle ∪ include) − exclude
 ```
 
 - `none` is the empty bundle.
-- `host::variant` names one filter. A host alone means its default filter in `include`, and all its filters in `exclude`.
-- `include` only adds. To use two filters for one site, name both: `include=site.com::one,site.com::two`.
-- To replace a filter, add one and remove the other: `include=site.com::two&exclude=site.com::one`.
-- `exclude` always wins.
+- `host/variant` names one filter. A host alone means its default filter in `include`, and all its filters in `exclude`.
+- `include` only adds. To use two filters for one site, name both: `include=site.com/one,site.com/two`.
+- To replace a filter, add one and remove the other: `include=site.com/two&exclude=site.com/one`.
+- `exclude` wins over `include` and the bundle. The one exception is a filter that another selected filter needs: it stays in the list.
 - Unknown names are skipped and listed at the top of the file, so a removed filter does not stop your updates. If no filters are left, the address returns an error.
 
 The [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/) can build an address for you.
@@ -86,7 +86,10 @@ For a version that never changes, use a [GitHub release](#subscription-publishin
 ### Refresh a list
 
 1. Open the uBlock Origin dashboard and select **Filter lists**.
-2. Select **Update now** (or click the clock icon next to the list to force a refresh).
+2. Click the clock icon next to the list, then select **Update now**.
+
+uBlock Origin downloads each list again every 4 days.
+**Update now** alone skips a list that is not old enough. The clock icon marks the list as old.
 
 ### Disable or remove a list
 
@@ -174,8 +177,8 @@ Key fields validated by [`packages/schema/src/index.ts`](packages/schema/src/ind
 - `display_name`: human-readable site name.
 - `allowed_domains`: nonempty list of domain patterns for the site (such as `["news.ycombinator.com", "hn.algolia.com"]`; wildcard TLD suffixes such as `example.*` are also supported).
 - `default_variant` (optional): variant slug in this descriptor selected by `all-defaults`.
-- `[variants.<slug>]`: lowercase hyphenated variant identifier with `file` (relative `.ubo` path inside the host directory), `description`, `tags`, and optional `includes` (`"<host>::<variant>"` tokens).
-- `[aliases]` (optional): maps retired `<variant>` or `<host>::<variant>` identifiers to current targets.
+- `[variants.<slug>]`: lowercase hyphenated variant identifier with `file` (relative `.ubo` path inside the host directory), `description`, `tags`, and optional `includes` (`"<host>/<variant>"` tokens).
+- `[aliases]` (optional): maps retired `<variant>` or `<host>/<variant>` identifiers to current targets.
 - `[preview]` (optional): screenshot preview config with `ci` and `[[preview.targets]]` (`url`, `label`, optional `ci`, optional `wait_for`). Every preview `url` must use `https:` and match `allowed_domains`.
 
 ### 4. Check bundle membership (`bundles/*.toml`)

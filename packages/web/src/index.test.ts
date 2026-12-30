@@ -43,13 +43,13 @@ async function writeFixture(
         name: "all-defaults",
         description: "All default filters",
         path: "bundles/all-defaults.txt",
-        members: ["example.com::clean"],
+        members: ["example.com/clean"],
       },
     },
     aliases: {},
     entries: {
-      "example.com::clean": {
-        id: "example.com::clean",
+      "example.com/clean": {
+        id: "example.com/clean",
         host: "example.com",
         variant: "clean",
         description,
@@ -154,7 +154,7 @@ describe("@ubdf/web", () => {
     expect(html).toContain("Copy custom URL");
     expect(html).toContain("Clear selection");
     expect(html).toContain(
-      'class="custom-select-checkbox" data-entry-id="example.com::clean"',
+      'class="custom-select-checkbox" data-entry-id="example.com/clean"',
     );
     expect(html).toContain("Include in custom list");
   });
@@ -704,7 +704,7 @@ describe("@ubdf/web", () => {
       const cards = [
         createMockElement(
           {
-            "data-entry-id": "zeta.org::minimal",
+            "data-entry-id": "zeta.org/minimal",
             "data-search": "zeta minimal",
             "data-tags": "minimal",
           },
@@ -713,7 +713,7 @@ describe("@ubdf/web", () => {
         ),
         createMockElement(
           {
-            "data-entry-id": "alpha.com::clean",
+            "data-entry-id": "alpha.com/clean",
             "data-search": "alpha clean",
             "data-tags": "ux",
           },
@@ -722,8 +722,8 @@ describe("@ubdf/web", () => {
         ),
       ];
       const checkboxes = [
-        createMockElement({ "data-entry-id": "zeta.org::minimal" }),
-        createMockElement({ "data-entry-id": "alpha.com::clean" }),
+        createMockElement({ "data-entry-id": "zeta.org/minimal" }),
+        createMockElement({ "data-entry-id": "alpha.com/clean" }),
       ];
       const tagButtons = [
         createMockElement({ "data-tag": "", "aria-pressed": "true" }, [
@@ -837,7 +837,7 @@ describe("@ubdf/web", () => {
     );
 
     const preselected = createCustomHarness({
-      search: "?include=zeta.org::minimal,alpha.com::clean",
+      search: "?include=zeta.org/minimal,alpha.com/clean",
     });
     expect(preselected.checkboxes[0]!.checked).toBe(true);
     expect(preselected.checkboxes[1]!.checked).toBe(true);
@@ -846,7 +846,7 @@ describe("@ubdf/web", () => {
     expect(preselected.subscribeLink.getAttribute("aria-disabled")).toBeNull();
     expect(preselected.subscribeLink.getAttribute("href")).toBe(
       `abp:subscribe?location=${encodeURIComponent(
-        "https://filters.example.test/ublock-ux-filters/bundles/none?include=alpha.com::clean,zeta.org::minimal",
+        "https://filters.example.test/ublock-ux-filters/bundles/none?include=alpha.com/clean,zeta.org/minimal",
       )}&title=${encodeURIComponent("uBlock UX filters: custom")}`,
     );
 
@@ -858,25 +858,25 @@ describe("@ubdf/web", () => {
     interactive.checkboxes[0]!.dispatch("change");
     expect(interactive.selectedCountNode.textContent).toBe("1 selected");
     expect(interactive.replaceStateCalls.at(-1)).toBe(
-      "/ublock-ux-filters/?include=zeta.org%3A%3Aminimal",
+      "/ublock-ux-filters/?include=zeta.org%2Fminimal",
     );
 
     interactive.checkboxes[1]!.checked = true;
     interactive.checkboxes[1]!.dispatch("change");
     expect(interactive.selectedCountNode.textContent).toBe("2 selected");
     expect(interactive.replaceStateCalls.at(-1)).toBe(
-      "/ublock-ux-filters/?include=alpha.com%3A%3Aclean%2Czeta.org%3A%3Aminimal",
+      "/ublock-ux-filters/?include=alpha.com%2Fclean%2Czeta.org%2Fminimal",
     );
     expect(interactive.subscribeLink.getAttribute("href")).toBe(
       `abp:subscribe?location=${encodeURIComponent(
-        "https://cdn.example.org/ublock/bundles/none?include=alpha.com::clean,zeta.org::minimal",
+        "https://cdn.example.org/ublock/bundles/none?include=alpha.com/clean,zeta.org/minimal",
       )}&title=${encodeURIComponent("uBlock UX filters: custom")}`,
     );
 
     interactive.copyUrlButton.dispatch("click");
     await Promise.resolve();
     expect(interactive.copiedTexts.at(-1)).toBe(
-      "https://cdn.example.org/ublock/bundles/none?include=alpha.com::clean,zeta.org::minimal",
+      "https://cdn.example.org/ublock/bundles/none?include=alpha.com/clean,zeta.org/minimal",
     );
     expect(interactive.statusNode.textContent).toBe("Copied custom list URL");
 
@@ -906,7 +906,7 @@ describe("@ubdf/web", () => {
     expect(interactive.replaceStateCalls.at(-1)).toBe("/ublock-ux-filters/");
     expect(interactive.copyRulesButton.disabled).toBe(true);
 
-    interactive.location.search = "?include=alpha.com::clean";
+    interactive.location.search = "?include=alpha.com/clean";
     interactive.mockWindow.dispatchPopstate();
     expect(interactive.checkboxes.map((box) => box.checked)).toEqual([
       false,
@@ -959,14 +959,14 @@ describe("@ubdf/web", () => {
 
     const customRes = await handler(
       new Request(
-        "http://localhost:8787/bundles/none?include=example.com::clean",
+        "http://localhost:8787/bundles/none?include=example.com/clean",
       ),
     );
     expect(customRes.status).toBe(200);
     expect(customRes.headers.get("Content-Type")).toBe(
       "text/plain; charset=utf-8",
     );
-    expect(await customRes.text()).toContain("! Included: example.com::clean");
+    expect(await customRes.text()).toContain("! Included: example.com/clean");
 
     const missingRes = await handler(
       new Request("http://localhost:8787/does-not-exist.txt"),

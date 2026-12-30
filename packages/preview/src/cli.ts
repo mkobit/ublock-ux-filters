@@ -420,7 +420,7 @@ function groupByVariant(
 ): Map<string, CaptureTarget[]> {
   const grouped = new Map<string, CaptureTarget[]>();
   for (const target of targets) {
-    const key = `${target.host}::${target.variant}`;
+    const key = `${target.host}/${target.variant}`;
     let list = grouped.get(key);
     if (!list) {
       list = [];

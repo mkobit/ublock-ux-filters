@@ -573,7 +573,7 @@ allowed_domains = ["mid.example"]
 file = "shared.ubo"
 description = "Mid shared"
 tags = []
-includes = ["leaf.example::base"]
+includes = ["leaf.example/base"]
 `,
         "utf8",
       );
@@ -596,7 +596,7 @@ allowed_domains = ["dependent.example"]
 file = "dark.ubo"
 description = "Dependent dark"
 tags = []
-includes = ["mid.example::shared"]
+includes = ["mid.example/shared"]
 
 [preview]
 ci = true

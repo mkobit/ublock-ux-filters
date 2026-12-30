@@ -149,7 +149,7 @@ test("Reuses validated variants and preserves full-build artifacts after source 
 
 test("Rebuilds graph and bundles, removes stale artifacts, and invalidates shared inputs", async () => {
   await fixture(async (root) => {
-    await writeHost(root, "a.example", 'includes = ["b.example::dark"]');
+    await writeHost(root, "a.example", 'includes = ["b.example/dark"]');
     await writeHost(root, "b.example");
     await writeBundle(root, "all", "all-defaults");
     const calls: string[] = [];
@@ -197,7 +197,7 @@ include = ["a.example"]
     expect(
       (await Bun.file(join(root, "incremental/manifest.json")).json()).bundles
         .all.members,
-    ).toEqual(["a.example::dark"]);
+    ).toEqual(["a.example/dark"]);
 
     await rm(join(root, "filters/b.example"), { recursive: true });
     await compileWorkspace(options, spy);
@@ -247,13 +247,13 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
     await compileWorkspace(options, spy);
     const cachePath = join(root, ".filter-build-cache", cache!);
     const validCache = await Bun.file(cachePath).json();
-    validCache.variants["a.example::dark"].ruleCount = 99;
+    validCache.variants["a.example/dark"].ruleCount = 99;
     await Bun.write(cachePath, `${JSON.stringify(validCache)}\n`);
     await compileWorkspace(options, spy);
     expect(calls).toBe(4);
     expect(
       (await Bun.file(join(root, "incremental/manifest.json")).json()).entries[
-        "a.example::dark"
+        "a.example/dark"
       ].ruleCount,
     ).toBe(1);
     expect(
@@ -268,7 +268,7 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     await writeHost(
       root,
       "a.example",
-      'includes = ["b.example::dark"]\n[aliases]\nold = "dark"',
+      'includes = ["b.example/dark"]\n[aliases]\nold = "dark"',
     );
     await writeBundle(root, "all", "all-defaults");
     await writeBundle(
@@ -281,17 +281,17 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
       root,
       "manual",
       "explicit",
-      'include = ["a.example::old"]',
+      'include = ["a.example/old"]',
     );
     const manifest = await build(root);
 
-    expect(manifest.aliases).toEqual({ "a.example::old": "a.example::dark" });
+    expect(manifest.aliases).toEqual({ "a.example/old": "a.example/dark" });
     expect(manifest.bundles.all?.members).toEqual([
-      "a.example::dark",
-      "b.example::dark",
+      "a.example/dark",
+      "b.example/dark",
     ]);
-    expect(manifest.bundles["dark-mode"]?.members).toEqual(["b.example::dark"]);
-    expect(manifest.bundles.manual?.members).toEqual(["a.example::dark"]);
+    expect(manifest.bundles["dark-mode"]?.members).toEqual(["b.example/dark"]);
+    expect(manifest.bundles.manual?.members).toEqual(["a.example/dark"]);
     expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(
       manifest,
     );
@@ -300,7 +300,7 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     ).toBe("a.example##html:style(color: black;)\n");
     const list = await Bun.file(join(root, "dist/bundles/manual.txt")).text();
     expect(list).toStartWith("! Title:");
-    expect(list).toContain("! Expires: 1 day");
+    expect(list).toContain("! Expires: 4 days");
     expect(list).toContain(
       "b.example##html:style(color: black;)\na.example##html:style(color: black;)",
     );
@@ -326,8 +326,8 @@ test("Keeps existing results when lint fails", async () => {
 });
 
 test.each([
-  ['includes = ["a.example::dark"]', "INCLUDE_CYCLE"],
-  ['includes = ["b.example::dark"]', "MISSING_INCLUDE"],
+  ['includes = ["a.example/dark"]', "INCLUDE_CYCLE"],
+  ['includes = ["b.example/dark"]', "MISSING_INCLUDE"],
   ['[aliases]\nold = "missing"', "ALIAS_CONFLICT"],
   ['[aliases]\ndark = "dark"', "ALIAS_CONFLICT"],
   ['[aliases]\nold = "older"\nolder = "dark"', "ALIAS_CONFLICT"],
@@ -347,7 +347,7 @@ test("Rejects unknown bundle references", async () => {
       root,
       "manual",
       "explicit",
-      'include = ["a.example::missing"]',
+      'include = ["a.example/missing"]',
     );
     await expect(build(root)).rejects.toMatchObject({ code: "INVALID_BUNDLE" });
   });
@@ -383,7 +383,7 @@ test("Rejects source files and output parents reached through symlinks", async (
 
 test("Builds a selected host and its includes without emitting unrelated hosts or bundles", async () => {
   await fixture(async (rootDir) => {
-    await writeHost(rootDir, "a.example", 'includes = ["b.example::dark"]');
+    await writeHost(rootDir, "a.example", 'includes = ["b.example/dark"]');
     await writeHost(rootDir, "b.example");
     await writeHost(rootDir, "c.example");
     await Bun.write(join(rootDir, "filters/c.example/dark.ubo"), "BROKEN");
@@ -399,8 +399,8 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
       "a.example",
     );
     expect(Object.keys(manifest.entries)).toEqual([
-      "a.example::dark",
-      "b.example::dark",
+      "a.example/dark",
+      "b.example/dark",
     ]);
     expect(Object.keys(manifest.hosts)).toEqual(["a.example", "b.example"]);
     expect(manifest.bundles).toEqual({});
@@ -412,7 +412,7 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
 
 test("Isolates host builds from unrelated missing fragments while preserving cross-host includes and aliases", async () => {
   await fixture(async (rootDir) => {
-    await writeHost(rootDir, "a.example", 'includes = ["old.example::dark"]');
+    await writeHost(rootDir, "a.example", 'includes = ["old.example/dark"]');
     await Bun.write(
       join(rootDir, "filters/b.example/filter.toml"),
       `
@@ -421,7 +421,7 @@ display_name = "b.example"
 allowed_domains = ["b.example"]
 default_variant = "dark"
 [aliases]
-"old.example::dark" = "dark"
+"old.example/dark" = "dark"
 [variants.dark]
 file = "dark.ubo"
 description = "Dark theme"
@@ -451,14 +451,14 @@ tags = []
     );
 
     expect(Object.keys(manifest.entries)).toEqual([
-      "a.example::dark",
-      "b.example::dark",
+      "a.example/dark",
+      "b.example/dark",
     ]);
-    expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual([
-      "b.example::dark",
+    expect(manifest.entries["a.example/dark"]?.resolvedIncludes).toEqual([
+      "b.example/dark",
     ]);
     expect(manifest.aliases).toEqual({
-      "old.example::dark": "b.example::dark",
+      "old.example/dark": "b.example/dark",
     });
     expect(manifest.hosts["b.example"]?.variants).toEqual(["dark"]);
     expect(
@@ -483,7 +483,7 @@ test.each([
   },
 ])("Fails host build when $label is missing", async ({ missingPath }) => {
   await fixture(async (rootDir) => {
-    await writeHost(rootDir, "a.example", 'includes = ["b.example::dark"]');
+    await writeHost(rootDir, "a.example", 'includes = ["b.example/dark"]');
     await writeHost(rootDir, "b.example");
     await rm(join(rootDir, missingPath));
 
@@ -504,25 +504,25 @@ test.each([
 
 test("Resolves aliases for retired hosts in bundle selections and includes", async () => {
   await fixture(async (root) => {
-    await writeHost(root, "a.example", 'includes = ["old.example::dark"]');
+    await writeHost(root, "a.example", 'includes = ["old.example/dark"]');
     await writeHost(
       root,
       "b.example",
-      '[aliases]\n"old.example::dark" = "dark"',
+      '[aliases]\n"old.example/dark" = "dark"',
     );
     await writeBundle(
       root,
       "manual",
       "explicit",
-      'include = ["old.example::dark", "a.example"]',
+      'include = ["old.example/dark", "a.example"]',
     );
     const manifest = await build(root);
-    expect(manifest.entries["a.example::dark"]?.resolvedIncludes).toEqual([
-      "b.example::dark",
+    expect(manifest.entries["a.example/dark"]?.resolvedIncludes).toEqual([
+      "b.example/dark",
     ]);
     expect(manifest.bundles.manual?.members).toEqual([
-      "a.example::dark",
-      "b.example::dark",
+      "a.example/dark",
+      "b.example/dark",
     ]);
   });
 });
@@ -785,7 +785,7 @@ default_variant = "dark"
 file = "dark.ubo"
 description = "Dark"
 tags = ["dark-mode"]
-includes = ["missing.example::base"]
+includes = ["missing.example/base"]
 `,
     );
     await Bun.write(
@@ -813,12 +813,12 @@ allowed_domains = ["a.example"]
 file = "one.ubo"
 description = "One"
 tags = ["dark-mode"]
-includes = ["a.example::two"]
+includes = ["a.example/two"]
 [variants.two]
 file = "two.ubo"
 description = "Two"
 tags = ["dark-mode"]
-includes = ["a.example::one"]
+includes = ["a.example/one"]
 `,
     );
     await Bun.write(join(root, "filters/a.example/one.ubo"), "a.example##.a\n");

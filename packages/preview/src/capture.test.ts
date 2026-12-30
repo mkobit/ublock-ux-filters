@@ -91,7 +91,7 @@ async function capturePage(
     },
   );
   return {
-    outcome: outcomes.get("example.com::dark::home"),
+    outcome: outcomes.get("example.com/dark/home"),
     navigations,
     outDir,
   };

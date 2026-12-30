@@ -567,7 +567,7 @@ export async function lintWorkspace(
 }
 
 function filterId(host: string, variant: string): CanonicalFilterId {
-  return `${host}::${variant}`;
+  return `${host}/${variant}`;
 }
 
 function compileAliases(
@@ -580,10 +580,10 @@ function compileAliases(
       ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
     );
     for (const [key, value] of declared) {
-      const source = key.includes("::")
+      const source = key.includes("/")
         ? (key as CanonicalFilterId)
         : filterId(host.host, key);
-      const target = value.includes("::")
+      const target = value.includes("/")
         ? (value as CanonicalFilterId)
         : filterId(host.host, value);
       if (entries.has(source) || aliases.has(source) || !entries.has(target)) {
@@ -1123,7 +1123,8 @@ export async function compileWorkspace(
     }
     assertLint([...relevant].map((id) => reports.get(id)!));
     const bundles = new Map<string, CompiledBundle>();
-    const expires = "1 day";
+    // EasyList uses the same interval. uBlock Origin downloads a list again after this time.
+    const expires = "4 days";
     const directory = join(root, "bundles");
     for (const filename of onlyHost === undefined
       ? await list(root, directory)

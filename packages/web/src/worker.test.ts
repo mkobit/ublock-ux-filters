@@ -8,7 +8,7 @@ const RELEASE_FILE = "! Title: dark\nshop.example##.dark\n";
 
 function entry(host: string, variant: string, resolvedIncludes: string[] = []) {
   return {
-    id: `${host}::${variant}`,
+    id: `${host}/${variant}`,
     host,
     variant,
     description: variant,
@@ -23,7 +23,7 @@ function entry(host: string, variant: string, resolvedIncludes: string[] = []) {
 function createManifest(
   entries = [
     entry("news.example", "clean"),
-    entry("news.example", "dark", ["shared.example::base"]),
+    entry("news.example", "dark", ["shared.example/base"]),
     entry("shared.example", "base"),
     entry("shop.example", "dark"),
   ],
@@ -50,15 +50,21 @@ function createManifest(
         name: "dark",
         description: "Dark",
         path: "bundles/dark.txt",
-        members: ["shop.example::dark"],
+        members: ["shop.example/dark"],
       },
     },
-    aliases: { "shop.example::black": "shop.example::dark" },
+    aliases: { "shop.example/black": "shop.example/dark" },
     entries: Object.fromEntries(entries.map((item) => [item.id, item])),
   };
 }
 
-function createEnv(options: { manifest?: unknown; without?: string } = {}) {
+function createEnv(
+  options: {
+    manifest?: unknown;
+    without?: string;
+    files?: Record<string, string>;
+  } = {},
+) {
   const manifest = options.manifest ?? createManifest();
   const assets: Record<string, string> = {
     "/index.html": "<h1>Catalog</h1>",
@@ -70,6 +76,7 @@ function createEnv(options: { manifest?: unknown; without?: string } = {}) {
     "/raw/news.example/dark.txt": "news.example##.dark\n",
     "/raw/shared.example/base.txt": "shared.example##.base\n",
     "/raw/shop.example/dark.txt": "shop.example##.dark\n",
+    ...options.files,
   };
   if (options.without) delete assets[options.without];
   const env: WorkerEnv = {
@@ -126,16 +133,14 @@ describe("bundle endpoint", () => {
     ]);
     expect(
       await rules(
-        "/bundles/dark?include=news.example::clean&exclude=shop.example",
+        "/bundles/dark?include=news.example/clean&exclude=shop.example",
       ),
     ).toEqual(["news.example##.clean"]);
   });
 
   it("adds a second filter to a site that already has one", async () => {
     expect(
-      await rules(
-        "/bundles/none?include=news.example::clean,news.example::dark",
-      ),
+      await rules("/bundles/none?include=news.example/clean,news.example/dark"),
     ).toEqual([
       "news.example##.clean",
       "shared.example##.base",
@@ -150,8 +155,8 @@ describe("bundle endpoint", () => {
     ];
     for (const path of paths) {
       const etag = (await get(path)).headers.get("ETag") ?? "";
-      expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
-      for (const sent of [etag, `"old", W/${etag}`]) {
+      expect(etag).toMatch(/^W\/"[0-9a-f]{64}"$/);
+      for (const sent of [etag, `"old", ${etag}`, etag.slice(2)]) {
         const again = await get(path, createEnv(), {
           headers: { "If-None-Match": sent },
         });
@@ -167,6 +172,32 @@ describe("bundle endpoint", () => {
     }
   });
 
+  it("changes the ETag with the rules, not with the version", async () => {
+    const tag = async (env: WorkerEnv) =>
+      (await get("/bundles/none?include=news.example", env)).headers.get(
+        "ETag",
+      );
+    const before = await tag(createEnv());
+    expect(
+      await tag(
+        createEnv({ manifest: { ...createManifest(), version: "new" } }),
+      ),
+    ).toBe(before);
+    expect(
+      await tag(
+        createEnv({ files: { "/raw/news.example/clean.txt": "x##.y\n" } }),
+      ),
+    ).not.toBe(before);
+  });
+
+  it("keeps an excluded filter that a selected filter needs", async () => {
+    expect(
+      await rules(
+        "/bundles/none?include=news.example/dark&exclude=shared.example",
+      ),
+    ).toEqual(["shared.example##.base", "news.example##.dark"]);
+  });
+
   it("gives the same ETag when only the order of names changes", async () => {
     const tag = async (query: string) =>
       (await get(`/bundles/none?${query}`)).headers.get("ETag");
@@ -176,7 +207,7 @@ describe("bundle endpoint", () => {
   });
 
   it("puts the filters that a filter needs before it", async () => {
-    expect(await rules("/bundles/none?include=news.example::dark")).toEqual([
+    expect(await rules("/bundles/none?include=news.example/dark")).toEqual([
       "shared.example##.base",
       "news.example##.dark",
     ]);
@@ -186,12 +217,12 @@ describe("bundle endpoint", () => {
     const both = ["news.example##.clean", "shop.example##.dark"];
     expect(
       await rules(
-        "/bundles/none?include=news.example%3A%3Aclean%2C%20shop.example",
+        "/bundles/none?include=news.example%2Fclean%2C%20shop.example",
       ),
     ).toEqual(both);
     expect(
       await rules(
-        "/bundles/none?include=news.example&include=shop.example::black",
+        "/bundles/none?include=news.example&include=shop.example/black",
       ),
     ).toEqual(both);
   });
@@ -204,7 +235,7 @@ describe("bundle endpoint", () => {
         "! Expires: 1 day",
         "! Version: abc1234",
         "! Homepage: https://github.com/mkobit/ublock-ux-filters",
-        "! Included: news.example::clean",
+        "! Included: news.example/clean",
         "",
         "news.example##.clean",
         "",
@@ -215,11 +246,11 @@ describe("bundle endpoint", () => {
   it("skips unknown names and lists them, so updates continue", async () => {
     const text = await (
       await get(
-        "/bundles/dark?include=gone.example,news.example::old&exclude=x.example",
+        "/bundles/dark?include=gone.example,news.example/old&exclude=x.example",
       )
     ).text();
     expect(text).toContain(
-      "! Skipped unknown names: gone.example, news.example::old, x.example\n",
+      "! Skipped unknown names: gone.example, news.example/old, x.example\n",
     );
     expect(text).toContain("shop.example##.dark");
   });

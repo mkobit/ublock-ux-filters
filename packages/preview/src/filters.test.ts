@@ -42,8 +42,8 @@ async function writeManifestFixture(root: string): Promise<string> {
     bundles: {},
     aliases: {},
     entries: {
-      "base.example::core": {
-        id: "base.example::core",
+      "base.example/core": {
+        id: "base.example/core",
         host: "base.example",
         variant: "core",
         description: "Core rules",
@@ -53,13 +53,13 @@ async function writeManifestFixture(root: string): Promise<string> {
         ruleCount: 1,
         sha256: "aaa",
       },
-      "app.example::dark": {
-        id: "app.example::dark",
+      "app.example/dark": {
+        id: "app.example/dark",
         host: "app.example",
         variant: "dark",
         description: "Dark theme",
         tags: ["dark-mode"],
-        resolvedIncludes: ["base.example::core"],
+        resolvedIncludes: ["base.example/core"],
         fragmentPath: "raw/app.example/dark.txt",
         ruleCount: 1,
         sha256: "bbb",
@@ -160,7 +160,7 @@ describe("getTransitiveVariantIds", () => {
 
     expect(
       getTransitiveVariantIds(distDir, "app.example", "dark", () => undefined),
-    ).toEqual(["base.example::core", "app.example::dark"]);
+    ).toEqual(["base.example/core", "app.example/dark"]);
   });
 
   test("walks host metadata when manifest is absent and terminates on cycles", () => {
@@ -175,7 +175,7 @@ describe("getTransitiveVariantIds", () => {
             file: "a.ubo",
             description: "A",
             tags: ["ux"],
-            includes: ["two.example::b"],
+            includes: ["two.example/b"],
           },
         },
       },
@@ -188,7 +188,7 @@ describe("getTransitiveVariantIds", () => {
             file: "b.ubo",
             description: "B",
             tags: ["ux"],
-            includes: ["one.example::a"],
+            includes: ["one.example/a"],
           },
         },
       },
@@ -200,6 +200,6 @@ describe("getTransitiveVariantIds", () => {
       "a",
       (hostName) => metas[hostName],
     );
-    expect(ids).toEqual(["one.example::a", "two.example::b"]);
+    expect(ids).toEqual(["one.example/a", "two.example/b"]);
   });
 });

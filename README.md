@@ -21,16 +21,37 @@ Both sets include the three dark-mode variants (`costco.com`, `ebay.com`, and `n
 
 ## Use the lists in uBlock Origin
 
-Primary serving uses Cloudflare Workers Static Assets (built into `dist-web/` and configured in [`wrangler.jsonc`](wrangler.jsonc)).
-Live Cloudflare catalog URLs will be linked here after deployment completes.
-Public GitHub Releases remain paused during bootstrap.
+Copy one of these URLs, or browse the [web catalog](https://ublock-ux-filters.mkobit-cloudflare.workers.dev/).
+
+- All default filters:
+
+  ```text
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/sets/all-defaults.txt
+  ```
+
+- Dark themes only:
+
+  ```text
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/sets/dark-mode.txt
+  ```
+
+- Only the filters that you name in the `include` query parameter, separated by commas:
+
+  ```text
+  https://ublock-ux-filters.mkobit-cloudflare.workers.dev/custom.txt?include=ebay.com::dark-mode-github-dark,reddit.com::no-login-modals
+  ```
+
+  Use the full `<host>::<variant>` name. The web catalog can build this URL for you.
+
+Each merge to `main` updates these lists. uBlock Origin gets the new version on its next update.
+Public GitHub Releases remain paused.
 
 ### Install a list
 
 1. Open the uBlock Origin dashboard.
 2. Select the **Filter lists** tab.
 3. Expand **Custom** and select **Import...**.
-4. Paste the subscription URL for the set you want (for example, `all-defaults.txt` or `dark-mode.txt`), or click a **Subscribe** link in the web catalog.
+4. Paste one of the URLs above, or click a **Subscribe** link in the web catalog.
 5. Select **Apply changes**.
 
 ### Confirm visually

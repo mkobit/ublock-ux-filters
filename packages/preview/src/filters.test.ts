@@ -39,7 +39,7 @@ async function writeManifestFixture(root: string): Promise<string> {
       "base.example": { displayName: "Base", variants: ["core"] },
       "app.example": { displayName: "App", variants: ["dark"] },
     },
-    sets: {},
+    bundles: {},
     aliases: {},
     entries: {
       "base.example::core": {

@@ -726,10 +726,10 @@ label = "home"
       "utf8",
     );
 
-    const setsDir = join(rootDir, "sets");
-    mkdirSync(setsDir, { recursive: true });
+    const bundlesDir = join(rootDir, "bundles");
+    mkdirSync(bundlesDir, { recursive: true });
     writeFileSync(
-      join(setsDir, "app.toml"),
+      join(bundlesDir, "app.toml"),
       `name = "app"
 description = "App subscription"
 mode = "explicit"
@@ -796,7 +796,7 @@ include = ["app.example::dark"]
     );
 
     const setContent = readFileSync(
-      join(rootDir, "dist", "sets", "app.txt"),
+      join(rootDir, "dist", "bundles", "app.txt"),
       "utf8",
     );
     const setBody = setContent.slice(setContent.indexOf("\n\n") + 2);
@@ -893,14 +893,14 @@ include = ["app.example::dark"]
     await runCli(["capture", "--base-ref", "main", "--ci"], deps);
 
     const baseSetContent = readFileSync(
-      join(baseRoot, "dist", "sets", "app.txt"),
+      join(baseRoot, "dist", "bundles", "app.txt"),
       "utf8",
     );
     const baseSetBody = baseSetContent.slice(
       baseSetContent.indexOf("\n\n") + 2,
     );
     const prSetContent = readFileSync(
-      join(headRoot, "dist", "sets", "app.txt"),
+      join(headRoot, "dist", "bundles", "app.txt"),
       "utf8",
     );
     const prSetBody = prSetContent.slice(prSetContent.indexOf("\n\n") + 2);

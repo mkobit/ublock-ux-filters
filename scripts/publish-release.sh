@@ -14,9 +14,9 @@ fail() {
 
 staged=${1:?Missing staged directory}
 bundle="$staged/dist-bundle.tar.gz"
-default_list="$staged/sets/all-defaults.txt"
+default_list="$staged/bundles/all-defaults.txt"
 [[ -f "$bundle" && -f "$default_list" ]] || fail "Missing staged release files in $staged."
-assets=("$staged"/sets/*.txt "$bundle")
+assets=("$staged"/bundles/*.txt "$bundle")
 
 commit=$(git rev-parse HEAD)
 tip=$(git ls-remote origin refs/heads/main | cut -f1)
@@ -64,7 +64,7 @@ if [[ "$release" == null ]]; then
   {
     printf 'uBlock Origin filter lists, built from %s.\n\n' "$commit"
     if [[ -n "$previous" ]]; then
-      git log --format='- %s' "$previous..$commit" -- filters sets packages/builder
+      git log --format='- %s' "$previous..$commit" -- filters bundles packages/builder packages/schema
     else
       printf -- '- First automatic release.\n'
     fi

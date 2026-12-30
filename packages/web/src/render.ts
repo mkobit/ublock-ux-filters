@@ -1,11 +1,11 @@
 import type {
   BuildManifest,
+  ManifestBundle,
   ManifestEntry,
   ManifestHost,
-  ManifestSet,
 } from "../../schema/src/index.ts";
 
-export type { BuildManifest, ManifestEntry, ManifestHost, ManifestSet };
+export type { BuildManifest, ManifestBundle, ManifestEntry, ManifestHost };
 
 export interface VariantCatalogItem {
   entry: ManifestEntry;
@@ -65,22 +65,25 @@ function collectTags(variants: readonly VariantCatalogItem[]): string[] {
   return [...tags].sort((left, right) => left.localeCompare(right));
 }
 
-function renderSetCard(set: ManifestSet, baseUrl: string): string {
-  const title = `uBlock UX filters: ${set.name}`;
-  const subscribeHref = buildSubscribeHref(set.setPath, title, baseUrl);
+function renderBundleCard(bundle: ManifestBundle, baseUrl: string): string {
+  const address = `bundles/${bundle.name}`;
+  const title = `uBlock UX filters: ${bundle.name}`;
+  const subscribeHref = buildSubscribeHref(address, title, baseUrl);
   const memberLabel =
-    set.members.length === 1 ? "1 filter" : `${set.members.length} filters`;
+    bundle.members.length === 1
+      ? "1 filter"
+      : `${bundle.members.length} filters`;
   return [
-    `<article class="card set-card">`,
+    `<article class="card bundle-card">`,
     `  <div class="card-header">`,
-    `    <h3>${escapeHtml(set.name)}</h3>`,
+    `    <h3>${escapeHtml(bundle.name)}</h3>`,
     `    <span class="badge">${escapeHtml(memberLabel)}</span>`,
     `  </div>`,
-    `  <p class="card-description">${escapeHtml(set.description)}</p>`,
+    `  <p class="card-description">${escapeHtml(bundle.description)}</p>`,
     `  <div class="card-actions">`,
-    `    <a class="button button-primary" href="${escapeHtml(subscribeHref)}" data-subscribe-path="${escapeHtml(set.setPath)}" data-subscribe-title="${escapeHtml(title)}">Subscribe</a>`,
-    `    <a class="button button-secondary" href="${escapeHtml(set.setPath)}">Raw rules</a>`,
-    `    <button type="button" class="button button-secondary" data-copy-path="${escapeHtml(set.setPath)}">Copy URL</button>`,
+    `    <a class="button button-primary" href="${escapeHtml(subscribeHref)}" data-subscribe-path="${escapeHtml(address)}" data-subscribe-title="${escapeHtml(title)}">Subscribe</a>`,
+    `    <a class="button button-secondary" href="${escapeHtml(address)}">Raw rules</a>`,
+    `    <button type="button" class="button button-secondary" data-copy-path="${escapeHtml(address)}">Copy URL</button>`,
     `  </div>`,
     `</article>`,
   ].join("\n");
@@ -101,7 +104,8 @@ function renderAssetGallery(
 function renderVariantCard(item: VariantCatalogItem, baseUrl: string): string {
   const { entry, displayName, isDefault, rulesText, assets } = item;
   const title = `${displayName} (${entry.variant})`;
-  const subscribeHref = buildSubscribeHref(entry.fragmentPath, title, baseUrl);
+  const address = `bundles/none?include=${entry.id}`;
+  const subscribeHref = buildSubscribeHref(address, title, baseUrl);
   const ruleLabel =
     entry.ruleCount === 1 ? "1 rule" : `${entry.ruleCount} rules`;
   const searchBlob = [
@@ -137,9 +141,9 @@ function renderVariantCard(item: VariantCatalogItem, baseUrl: string): string {
     `    <span>Include in custom list</span>`,
     `  </label>`,
     `  <div class="card-actions">`,
-    `    <a class="button button-primary" href="${escapeHtml(subscribeHref)}" data-subscribe-path="${escapeHtml(entry.fragmentPath)}" data-subscribe-title="${escapeHtml(title)}">Subscribe</a>`,
-    `    <a class="button button-secondary" href="${escapeHtml(entry.fragmentPath)}">Raw rules</a>`,
-    `    <button type="button" class="button button-secondary" data-copy-path="${escapeHtml(entry.fragmentPath)}">Copy URL</button>`,
+    `    <a class="button button-primary" href="${escapeHtml(subscribeHref)}" data-subscribe-path="${escapeHtml(address)}" data-subscribe-title="${escapeHtml(title)}">Subscribe</a>`,
+    `    <a class="button button-secondary" href="${escapeHtml(address)}">Raw rules</a>`,
+    `    <button type="button" class="button button-secondary" data-copy-path="${escapeHtml(address)}">Copy URL</button>`,
     `  </div>`,
     `  <details class="rules-details">`,
     `    <summary>View rules</summary>`,
@@ -153,7 +157,7 @@ function renderVariantCard(item: VariantCatalogItem, baseUrl: string): string {
 
 export function renderHtml(input: RenderCatalogInput): string {
   const { manifest, variants, baseUrl } = input;
-  const sets = Object.values(manifest.sets).sort((left, right) =>
+  const bundles = Object.values(manifest.bundles).sort((left, right) =>
     left.name.localeCompare(right.name),
   );
   const tags = collectTags(variants);
@@ -167,10 +171,12 @@ export function renderHtml(input: RenderCatalogInput): string {
     ),
   ].join("\n        ");
 
-  const setsHtml =
-    sets.length > 0
-      ? sets.map((set) => renderSetCard(set, normalizedBaseUrl)).join("\n")
-      : `<p class="empty-state">No subscription sets available.</p>`;
+  const bundlesHtml =
+    bundles.length > 0
+      ? bundles
+          .map((bundle) => renderBundleCard(bundle, normalizedBaseUrl))
+          .join("\n")
+      : `<p class="empty-state">No bundles available.</p>`;
 
   const variantsHtml =
     variants.length > 0
@@ -198,11 +204,11 @@ export function renderHtml(input: RenderCatalogInput): string {
   </header>
 
   <main class="container">
-    <section aria-labelledby="sets-heading">
-      <h2 id="sets-heading">Subscription sets</h2>
+    <section aria-labelledby="bundles-heading">
+      <h2 id="bundles-heading">Bundles</h2>
       <p class="section-intro">Subscribe to a curated bundle of filters in uBlock Origin.</p>
-      <div class="grid sets-grid">
-        ${setsHtml}
+      <div class="grid bundles-grid">
+        ${bundlesHtml}
       </div>
     </section>
 
@@ -223,7 +229,7 @@ export function renderHtml(input: RenderCatalogInput): string {
         </div>
         <div class="custom-list-actions">
           <button type="button" id="custom-copy-rules" class="button button-primary" disabled>Copy rules for My filters</button>
-          <a id="custom-subscribe-link" class="button button-secondary is-disabled" href="${escapeHtml(buildSubscribeHref("custom.txt", "uBlock UX filters: custom", normalizedBaseUrl))}" aria-disabled="true" tabindex="-1">Subscribe to custom list</a>
+          <a id="custom-subscribe-link" class="button button-secondary is-disabled" href="${escapeHtml(buildSubscribeHref("bundles/none", "uBlock UX filters: custom", normalizedBaseUrl))}" aria-disabled="true" tabindex="-1">Subscribe to custom list</a>
           <button type="button" id="custom-copy-url" class="button button-secondary" disabled>Copy custom URL</button>
           <button type="button" id="custom-clear" class="button button-secondary" disabled>Clear selection</button>
         </div>
@@ -719,9 +725,9 @@ export function renderAppJs(): string {
 
     function buildCustomPath(selectedIds) {
       if (selectedIds.length === 0) {
-        return "custom.txt";
+        return "bundles/none";
       }
-      return "custom.txt?include=" + selectedIds.map(encodeURIComponent).join(",");
+      return "bundles/none?include=" + selectedIds.join(",");
     }
 
     function stripHeaderLines(rulesText) {

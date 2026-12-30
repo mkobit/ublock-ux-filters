@@ -1,526 +1,325 @@
 import { describe, expect, it } from "bun:test";
 import type { BuildManifest } from "../../schema/src/index.ts";
-import worker, {
-  handleCustomListRequest,
-  MAX_FETCHED_FRAGMENTS,
-  MAX_REQUESTED_IDS,
-  type WorkerEnv,
-} from "./worker.ts";
+import { MAX_FILTERS, MAX_NAMES } from "./limits.ts";
+import worker, { type WorkerEnv } from "./worker.ts";
 
-function createManifest(): BuildManifest {
+const ORIGIN = "https://filters.example";
+const RELEASE_FILE = "! Title: dark\nshop.example##.dark\n";
+
+function entry(host: string, variant: string, resolvedIncludes: string[] = []) {
   return {
-    version: "abc1234",
-    generatedAt: "2026-11-27T00:00:00.000Z",
-    expires: "1 day",
-    hosts: {
-      "example.com": {
-        displayName: "Example",
-        defaultVariant: "minimal",
-        variants: ["minimal"],
-      },
-      "other.com": {
-        displayName: "Other",
-        defaultVariant: "clean",
-        variants: ["clean"],
-      },
-    },
-    sets: {},
-    aliases: {},
-    entries: {
-      "example.com/minimal": {
-        id: "example.com/minimal",
-        host: "example.com",
-        variant: "minimal",
-        description: "Minimal example",
-        tags: [],
-        resolvedIncludes: [],
-        fragmentPath: "fragments/example.com/minimal.txt",
-        ruleCount: 1,
-        sha256: "111",
-      },
-      "other.com/clean": {
-        id: "other.com/clean",
-        host: "other.com",
-        variant: "clean",
-        description: "Clean other",
-        tags: [],
-        resolvedIncludes: [],
-        fragmentPath: "fragments/other.com/clean.txt",
-        ruleCount: 1,
-        sha256: "222",
-      },
-    },
+    id: `${host}::${variant}`,
+    host,
+    variant,
+    description: variant,
+    tags: [],
+    resolvedIncludes,
+    fragmentPath: `raw/${host}/${variant}.txt`,
+    ruleCount: 1,
+    sha256: "abc",
   };
 }
 
-function createEnv(
-  assets: Record<
-    string,
-    { body: string; status?: number; contentType?: string }
-  >,
-): {
-  env: WorkerEnv;
-  requests: string[];
-} {
-  const requests: string[] = [];
+function createManifest(
+  entries = [
+    entry("news.example", "clean"),
+    entry("news.example", "dark", ["shared.example::base"]),
+    entry("shared.example", "base"),
+    entry("shop.example", "dark"),
+  ],
+): BuildManifest {
+  return {
+    version: "abc1234",
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    expires: "1 day",
+    hosts: {
+      "news.example": {
+        displayName: "News",
+        defaultVariant: "clean",
+        variants: ["clean", "dark"],
+      },
+      "shared.example": { displayName: "Shared", variants: ["base"] },
+      "shop.example": {
+        displayName: "Shop",
+        defaultVariant: "dark",
+        variants: ["dark"],
+      },
+    },
+    bundles: {
+      dark: {
+        name: "dark",
+        description: "Dark",
+        path: "bundles/dark.txt",
+        members: ["shop.example::dark"],
+      },
+    },
+    aliases: { "shop.example::black": "shop.example::dark" },
+    entries: Object.fromEntries(entries.map((item) => [item.id, item])),
+  };
+}
+
+function createEnv(options: { manifest?: unknown; without?: string } = {}) {
+  const manifest = options.manifest ?? createManifest();
+  const assets: Record<string, string> = {
+    "/index.html": "<h1>Catalog</h1>",
+    "/manifest.json":
+      typeof manifest === "string" ? manifest : JSON.stringify(manifest),
+    "/bundles/dark.txt": RELEASE_FILE,
+    "/raw/news.example/clean.txt":
+      "! Title: Clean\n! Expires: 9 days\nnews.example##.clean\n",
+    "/raw/news.example/dark.txt": "news.example##.dark\n",
+    "/raw/shared.example/base.txt": "shared.example##.base\n",
+    "/raw/shop.example/dark.txt": "shop.example##.dark\n",
+  };
+  if (options.without) delete assets[options.without];
   const env: WorkerEnv = {
     ASSETS: {
-      async fetch(input: Request | string): Promise<Response> {
+      async fetch(input) {
         const url = typeof input === "string" ? input : input.url;
-        const pathname = new URL(url).pathname;
-        requests.push(pathname);
-        const asset = assets[pathname];
-        if (!asset) {
-          return new Response("Not Found", { status: 404 });
-        }
-        return new Response(asset.body, {
-          status: asset.status ?? 200,
-          headers: {
-            "Content-Type": asset.contentType ?? "text/plain; charset=utf-8",
-          },
+        const body = assets[new URL(url).pathname];
+        return new Response(body ?? "Not Found", {
+          status: body === undefined ? 404 : 200,
         });
       },
     },
   };
-  return { env, requests };
+  return env;
 }
 
-describe("worker", () => {
-  it("delegates non-custom requests to ASSETS", async () => {
-    const { env, requests } = createEnv({
-      "/index.html": { body: "<h1>Catalog</h1>", contentType: "text/html" },
-    });
+function get(path: string, env = createEnv(), init?: RequestInit) {
+  return worker.fetch(new Request(`${ORIGIN}${path}`, init), env);
+}
 
-    const response = await worker.fetch(
-      new Request("https://filters.example/index.html"),
-      env,
-    );
+async function rules(path: string) {
+  const response = await get(path);
+  expect(response.status).toBe(200);
+  return (await response.text())
+    .split("\n")
+    .filter((line) => line.includes("##"));
+}
 
+describe("bundle endpoint", () => {
+  it("serves the release file for a bundle with no query", async () => {
+    const response = await get("/bundles/dark");
     expect(response.status).toBe(200);
-    expect(await response.text()).toBe("<h1>Catalog</h1>");
-    expect(requests).toEqual(["/index.html"]);
-  });
-
-  it("composes a uBlock Origin filter list for GET /custom.txt", async () => {
-    const manifest = createManifest();
-    const { env } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-      "/fragments/example.com/minimal.txt": {
-        body: "[Adblock Plus 2.0]\n! Title: example.com/minimal\n! Expires: 1 day\nexample.com##.banner\n",
-      },
-      "/fragments/other.com/clean.txt": {
-        body: "! Title: other.com/clean\nother.com##.sidebar\n",
-      },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=other.com/clean,%20example.com/minimal,other.com/clean",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(RELEASE_FILE);
     expect(response.headers.get("Content-Type")).toBe(
       "text/plain; charset=utf-8",
     );
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(await response.text()).toBe(
-      [
-        "! Title: ublock-ux-filters (custom)",
-        "! Expires: 1 day",
-        "! Includes: example.com/minimal, other.com/clean",
-        "",
-        "! --- example.com/minimal ---",
-        "example.com##.banner",
-        "",
-        "! --- other.com/clean ---",
-        "other.com##.sidebar",
-        "",
-      ].join("\n"),
-    );
   });
 
-  it("returns headers with an empty body for HEAD /custom.txt", async () => {
-    const manifest = createManifest();
-    const { env } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-      "/fragments/example.com/minimal.txt": {
-        body: "example.com##.banner\n",
-      },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal",
-        { method: "HEAD" },
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Content-Type")).toBe(
-      "text/plain; charset=utf-8",
-    );
-    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(response.headers.get("Cache-Control")).toBe("public, max-age=300");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(await response.text()).toBe("");
+  it("ignores the parameter that uBlock Origin adds", async () => {
+    const response = await get("/bundles/dark?_=12");
+    expect(await response.text()).toBe(RELEASE_FILE);
   });
 
-  it("returns 400 when include is missing or empty", async () => {
-    const { env, requests } = createEnv({});
-
-    const missingResponse = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt"),
-      env,
-    );
-    const emptyResponse = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt?include=%20,%20"),
-      env,
-    );
-
-    expect(missingResponse.status).toBe(400);
-    expect(missingResponse.headers.get("Content-Type")).toBe(
-      "text/plain; charset=utf-8",
-    );
-    expect(emptyResponse.status).toBe(400);
-    expect(emptyResponse.headers.get("Content-Type")).toBe(
-      "text/plain; charset=utf-8",
-    );
-    expect(requests).toEqual([]);
-  });
-
-  it("selects the default variant for a bare host", async () => {
-    const { env } = createEnv({
-      "/manifest.json": { body: JSON.stringify(createManifest()) },
-      "/fragments/example.com/minimal.txt": { body: "example.com##.banner\n" },
-      "/fragments/other.com/clean.txt": { body: "other.com##.sidebar\n" },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=other.com,example.com,example.com/minimal",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(200);
-    const body = await response.text();
-    expect(body).toContain("! Includes: example.com/minimal, other.com/clean");
-    expect(body.match(/example\.com##\.banner/g)).toHaveLength(1);
-    expect(body).toContain("other.com##.sidebar");
-  });
-
-  it("returns 400 for a bare host that has no default variant", async () => {
-    const manifest = createManifest();
-    delete manifest.hosts["other.com"]?.defaultVariant;
-    const { env } = createEnv({
-      "/manifest.json": { body: JSON.stringify(manifest) },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt?include=other.com"),
-      env,
-    );
-
-    expect(response.status).toBe(400);
-    expect(await response.text()).toBe("Unknown filter IDs: other.com\n");
-  });
-
-  it("returns 400 listing unknown entry IDs", async () => {
-    const manifest = createManifest();
-    const { env } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal,bad.example/one,toString",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(400);
-    expect(response.headers.get("Content-Type")).toBe(
-      "text/plain; charset=utf-8",
-    );
-    const body = await response.text();
-    expect(body).toContain("bad.example/one");
-    expect(body).toContain("toString");
-  });
-
-  it("returns 500 when manifest.json is missing from ASSETS", async () => {
-    const { env } = createEnv({});
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(500);
-    expect(response.headers.get("Content-Type")).toBe(
-      "text/plain; charset=utf-8",
-    );
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  });
-
-  it("returns 405 Method Not Allowed for POST and PUT on /custom.txt", async () => {
-    const { env, requests } = createEnv({});
-
-    for (const method of ["POST", "PUT"]) {
-      const response = await handleCustomListRequest(
-        new Request(
-          "https://filters.example/custom.txt?include=example.com/minimal",
-          { method },
-        ),
-        env,
-      );
-
-      expect(response.status).toBe(405);
-      expect(response.headers.get("Allow")).toBe("GET, HEAD");
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    }
-
-    expect(requests).toEqual([]);
-  });
-
-  it("sets no-store and nosniff on 400 error responses", async () => {
-    const { env } = createEnv({});
-
-    const response = await handleCustomListRequest(
-      new Request("https://filters.example/custom.txt"),
-      env,
-    );
-
-    expect(response.status).toBe(400);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  });
-
-  it("returns 500 when ASSETS.fetch throws during manifest fetch", async () => {
-    const env: WorkerEnv = {
-      ASSETS: {
-        async fetch(): Promise<Response> {
-          throw new Error("manifest fetch failed");
-        },
-      },
-    };
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(500);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  });
-
-  it("returns 500 when ASSETS.fetch throws during fragment fetch", async () => {
-    const manifest = createManifest();
-    const env: WorkerEnv = {
-      ASSETS: {
-        async fetch(input: Request | string): Promise<Response> {
-          const url = typeof input === "string" ? input : input.url;
-          if (new URL(url).pathname === "/manifest.json") {
-            return new Response(JSON.stringify(manifest), {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            });
-          }
-          throw new Error("fragment fetch failed");
-        },
-      },
-    };
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(500);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  });
-
-  it("returns 502 when ASSETS.fetch throws for non-custom requests", async () => {
-    const env: WorkerEnv = {
-      ASSETS: {
-        async fetch(): Promise<Response> {
-          throw new Error("asset fetch failed");
-        },
-      },
-    };
-
-    const response = await handleCustomListRequest(
-      new Request("https://filters.example/index.html"),
-      env,
-    );
-
-    expect(response.status).toBe(502);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  });
-
-  it("resolves aliases before deduplicating and emits canonical IDs", async () => {
-    const manifest = createManifest();
-    manifest.aliases = {
-      "example.com/default": "example.com/minimal",
-    };
-    const { env, requests } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-      "/fragments/example.com/minimal.txt": {
-        body: "example.com##.banner\n",
-      },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/default,example.com/minimal",
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(200);
-    expect(requests).toEqual([
-      "/manifest.json",
-      "/fragments/example.com/minimal.txt",
+  it("adds, removes, and combines filters", async () => {
+    expect(await rules("/bundles/none?include=news.example")).toEqual([
+      "news.example##.clean",
     ]);
-    expect(await response.text()).toBe(
+    expect(await rules("/bundles/dark?include=news.example")).toEqual([
+      "news.example##.clean",
+      "shop.example##.dark",
+    ]);
+    expect(
+      await rules(
+        "/bundles/dark?include=news.example::clean&exclude=shop.example",
+      ),
+    ).toEqual(["news.example##.clean"]);
+  });
+
+  it("adds a second filter to a site that already has one", async () => {
+    expect(
+      await rules(
+        "/bundles/none?include=news.example::clean,news.example::dark",
+      ),
+    ).toEqual([
+      "news.example##.clean",
+      "shared.example##.base",
+      "news.example##.dark",
+    ]);
+  });
+
+  it("answers 304 when the client has the same rules", async () => {
+    const paths = [
+      "/bundles/dark",
+      "/bundles/none?include=news.example,shop.example",
+    ];
+    for (const path of paths) {
+      const etag = (await get(path)).headers.get("ETag") ?? "";
+      expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
+      for (const sent of [etag, `"old", W/${etag}`]) {
+        const again = await get(path, createEnv(), {
+          headers: { "If-None-Match": sent },
+        });
+        expect(again.status).toBe(304);
+        expect(await again.text()).toBe("");
+        expect(again.headers.get("ETag")).toBe(etag);
+        expect(again.headers.get("Cache-Control")).toBe("public, max-age=300");
+      }
+      const changed = await get(path, createEnv(), {
+        headers: { "If-None-Match": '"old"' },
+      });
+      expect(changed.status).toBe(200);
+    }
+  });
+
+  it("gives the same ETag when only the order of names changes", async () => {
+    const tag = async (query: string) =>
+      (await get(`/bundles/none?${query}`)).headers.get("ETag");
+    expect(await tag("include=news.example,shop.example")).toBe(
+      await tag("_=5&include=shop.example&include=news.example,news.example"),
+    );
+  });
+
+  it("puts the filters that a filter needs before it", async () => {
+    expect(await rules("/bundles/none?include=news.example::dark")).toEqual([
+      "shared.example##.base",
+      "news.example##.dark",
+    ]);
+  });
+
+  it("reads encoded names, repeated parameters, and retired names", async () => {
+    const both = ["news.example##.clean", "shop.example##.dark"];
+    expect(
+      await rules(
+        "/bundles/none?include=news.example%3A%3Aclean%2C%20shop.example",
+      ),
+    ).toEqual(both);
+    expect(
+      await rules(
+        "/bundles/none?include=news.example&include=shop.example::black",
+      ),
+    ).toEqual(both);
+  });
+
+  it("writes one header and removes the headers of each filter", async () => {
+    const text = await (await get("/bundles/none?include=news.example")).text();
+    expect(text).toBe(
       [
-        "! Title: ublock-ux-filters (custom)",
+        "! Title: none (custom)",
         "! Expires: 1 day",
-        "! Includes: example.com/minimal",
+        "! Version: abc1234",
+        "! Homepage: https://github.com/mkobit/ublock-ux-filters",
+        "! Included: news.example::clean",
         "",
-        "! --- example.com/minimal ---",
-        "example.com##.banner",
+        "news.example##.clean",
         "",
       ].join("\n"),
     );
   });
 
-  it("returns 400 before fetching manifest when raw requested IDs exceed MAX_REQUESTED_IDS", async () => {
-    const { env, requests } = createEnv({});
-    const tooMany = Array.from(
-      { length: MAX_REQUESTED_IDS + 1 },
-      () => "example.com/minimal",
-    ).join(",");
-
-    const response = await handleCustomListRequest(
-      new Request(`https://filters.example/custom.txt?include=${tooMany}`),
-      env,
+  it("skips unknown names and lists them, so updates continue", async () => {
+    const text = await (
+      await get(
+        "/bundles/dark?include=gone.example,news.example::old&exclude=x.example",
+      )
+    ).text();
+    expect(text).toContain(
+      "! Skipped unknown names: gone.example, news.example::old, x.example\n",
     );
-
-    expect(response.status).toBe(400);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(await response.text()).toContain(String(MAX_REQUESTED_IDS));
-    expect(requests).toEqual([]);
+    expect(text).toContain("shop.example##.dark");
   });
 
-  it("returns 400 when resolved fragments exceed MAX_FETCHED_FRAGMENTS", async () => {
-    const manifest = createManifest();
-    manifest.entries = {};
-    const ids: string[] = [];
-    for (let i = 0; i < MAX_FETCHED_FRAGMENTS + 1; i++) {
-      const id = `host-${i}.example/minimal`;
-      ids.push(id);
-      manifest.entries[id] = {
-        id,
-        host: `host-${i}.example`,
-        variant: "minimal",
-        description: "Test",
-        tags: [],
-        resolvedIncludes: [],
-        fragmentPath: `fragments/host-${i}.example/minimal.txt`,
-        ruleCount: 1,
-        sha256: "abc",
-      };
+  it("never writes text from the address as a rule", async () => {
+    const attack = encodeURIComponent("x\nbank.example##body");
+    const text = await (await get(`/bundles/dark?include=${attack}`)).text();
+    expect(text).not.toContain("bank.example");
+    expect(text).toContain("! Skipped unknown names: (invalid name)");
+
+    const failed = await get(`/bundles/none?include=${attack}`);
+    expect(failed.status).toBe(400);
+    expect(await failed.text()).not.toContain("bank.example");
+  });
+
+  it("returns 400 when no filters are left", async () => {
+    for (const path of [
+      "/bundles/none",
+      "/bundles/none?include=%20,",
+      "/bundles/none?include=toString,__proto__",
+      "/bundles/none?include=shared.example",
+      "/bundles/dark?exclude=shop.example",
+    ]) {
+      const response = await get(path);
+      expect(response.status).toBe(400);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.text()).toContain("No filters are selected");
     }
-
-    const { env, requests } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-    });
-
-    const response = await handleCustomListRequest(
-      new Request(
-        `https://filters.example/custom.txt?include=${ids.join(",")}`,
-      ),
-      env,
-    );
-
-    expect(response.status).toBe(400);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(await response.text()).toContain(String(MAX_FETCHED_FRAGMENTS));
-    expect(requests).toEqual(["/manifest.json"]);
   });
 
-  it("uses manifest.expires in the Expires header and falls back to 1 day when empty", async () => {
-    const manifest = createManifest();
-    manifest.expires = " 12 hours ";
-    const { env } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-      "/fragments/example.com/minimal.txt": {
-        body: "example.com##.banner\n",
-      },
-    });
+  it("returns 404 for an unknown bundle and names the bundles", async () => {
+    for (const name of ["missing", "dark.txt", "", "toString", "dark/x"]) {
+      const response = await get(`/bundles/${name}`);
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe("Unknown bundle. Use: dark, none\n");
+    }
+  });
 
-    const customExpiresResponse = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal",
-      ),
-      env,
+  it("limits the number of names and filters", async () => {
+    const names = Array.from(
+      { length: MAX_NAMES + 1 },
+      (_, i) => `s${i}.example`,
     );
-    expect(customExpiresResponse.status).toBe(200);
-    expect(await customExpiresResponse.text()).toContain("! Expires: 12 hours");
+    const tooManyNames = await get(`/bundles/none?include=${names.join(",")}`);
+    expect(tooManyNames.status).toBe(400);
+    expect(await tooManyNames.text()).toContain(`maximum ${MAX_NAMES}`);
 
-    manifest.expires = "   ";
-    const { env: fallbackEnv } = createEnv({
-      "/manifest.json": {
-        body: JSON.stringify(manifest),
-        contentType: "application/json",
-      },
-      "/fragments/example.com/minimal.txt": {
-        body: "example.com##.banner\n",
-      },
-    });
-    const fallbackResponse = await handleCustomListRequest(
-      new Request(
-        "https://filters.example/custom.txt?include=example.com/minimal",
-      ),
-      fallbackEnv,
+    const entries = names.slice(0, MAX_FILTERS + 1).map((n) => entry(n, "a"));
+    const include = entries.map((item) => item.id).join(",");
+    const tooManyFilters = await get(
+      `/bundles/none?include=${include}`,
+      createEnv({ manifest: createManifest(entries) }),
     );
-    expect(fallbackResponse.status).toBe(200);
-    expect(await fallbackResponse.text()).toContain("! Expires: 1 day");
+    expect(tooManyFilters.status).toBe(400);
+    expect(await tooManyFilters.text()).toContain(`maximum ${MAX_FILTERS}`);
+  });
+
+  it("answers HEAD with no body and rejects other methods", async () => {
+    for (const path of [
+      "/bundles/dark",
+      "/bundles/none?include=news.example",
+    ]) {
+      const head = await get(path, createEnv(), { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("Content-Type")).toBe(
+        "text/plain; charset=utf-8",
+      );
+      expect(await head.text()).toBe("");
+    }
+    const post = await get("/bundles/dark", createEnv(), { method: "POST" });
+    expect(post.status).toBe(405);
+    expect(post.headers.get("Allow")).toBe("GET, HEAD");
+  });
+
+  it("returns 500 when build files are missing or not valid", async () => {
+    const custom = "/bundles/none?include=news.example";
+    for (const [path, env] of [
+      [custom, createEnv({ without: "/manifest.json" })],
+      [custom, createEnv({ manifest: "{not-json" })],
+      [custom, createEnv({ manifest: { entries: {} } })],
+      [custom, createEnv({ without: "/raw/news.example/clean.txt" })],
+      ["/bundles/dark", createEnv({ without: "/bundles/dark.txt" })],
+    ] as const) {
+      const response = await get(path, env);
+      expect(response.status).toBe(500);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+    }
+  });
+});
+
+describe("other paths", () => {
+  it("serves static files", async () => {
+    const response = await get("/index.html");
+    expect(await response.text()).toBe("<h1>Catalog</h1>");
+  });
+
+  it("returns 502 when static files are not available", async () => {
+    const env: WorkerEnv = {
+      ASSETS: { fetch: () => Promise.reject(new Error("offline")) },
+    };
+    expect((await get("/index.html", env)).status).toBe(502);
   });
 });

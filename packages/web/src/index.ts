@@ -170,14 +170,14 @@ export async function buildWebCatalog(options: BuildWebOptions): Promise<void> {
       join(nextDir, "manifest.json"),
     );
 
-    for (const set of Object.values(manifest.sets)) {
-      const setSource = join(distDir, set.setPath);
-      if (!(await pathStatus(setSource))?.isFile()) {
+    for (const bundle of Object.values(manifest.bundles)) {
+      const bundleSource = join(distDir, bundle.path);
+      if (!(await pathStatus(bundleSource))?.isFile()) {
         throw new Error(
-          `Missing set file ${setSource} referenced by manifest.`,
+          `Missing bundle file ${bundleSource} referenced by manifest.`,
         );
       }
-      await copyInto(setSource, join(nextDir, set.setPath));
+      await copyInto(bundleSource, join(nextDir, bundle.path));
     }
 
     for (const item of variants) {

@@ -38,11 +38,11 @@ async function writeFixture(
         variants: ["clean"],
       },
     },
-    sets: {
+    bundles: {
       "all-defaults": {
         name: "all-defaults",
         description: "All default filters",
-        setPath: "sets/all-defaults.txt",
+        path: "bundles/all-defaults.txt",
         members: ["example.com::clean"],
       },
     },
@@ -67,7 +67,7 @@ async function writeFixture(
     JSON.stringify(manifest, null, 2),
   );
   await Bun.write(
-    join(distDir, "sets/all-defaults.txt"),
+    join(distDir, "bundles/all-defaults.txt"),
     "! Title: all-defaults\nexample.com##.banner\n",
   );
   await Bun.write(join(distDir, "raw/example.com/clean.txt"), rulesText);
@@ -96,7 +96,7 @@ afterEach(async () => {
 });
 
 describe("@ubdf/web", () => {
-  test("generates self-contained static catalog with sets, raw fragments, and assets", async () => {
+  test("generates self-contained static catalog with bundles, raw fragments, and assets", async () => {
     const rootDir = await makeTempWorkspace();
     await writeFixture(rootDir, { includeAssets: true });
 
@@ -121,9 +121,9 @@ describe("@ubdf/web", () => {
     expect(await Bun.file(join(outDir, "manifest.json")).text()).toBe(
       await Bun.file(join(rootDir, "dist/manifest.json")).text(),
     );
-    expect(await Bun.file(join(outDir, "sets/all-defaults.txt")).exists()).toBe(
-      true,
-    );
+    expect(
+      await Bun.file(join(outDir, "bundles/all-defaults.txt")).exists(),
+    ).toBe(true);
     expect(
       await Bun.file(join(outDir, "raw/example.com/clean.txt")).exists(),
     ).toBe(true);
@@ -269,8 +269,8 @@ describe("@ubdf/web", () => {
     const customHtml = await Bun.file(
       join(rootDir, "dist-web-custom/index.html"),
     ).text();
-    const expectedCustomSet = `abp:subscribe?location=${encodeURIComponent("https://filters.example.org/ublock/sets/all-defaults.txt")}&amp;title=${encodeURIComponent("uBlock UX filters: all-defaults")}`;
-    expect(customHtml).toContain(expectedCustomSet);
+    const expectedCustomBundle = `abp:subscribe?location=${encodeURIComponent("https://filters.example.org/ublock/bundles/all-defaults")}&amp;title=${encodeURIComponent("uBlock UX filters: all-defaults")}`;
+    expect(customHtml).toContain(expectedCustomBundle);
     expect(customHtml).toContain(
       'data-base-url="https://filters.example.org/ublock/"',
     );
@@ -300,7 +300,7 @@ describe("@ubdf/web", () => {
     const html = await Bun.file(join(outDir, "index.html")).text();
     expect(html).toContain('data-base-url="https://env.example.org/"');
     const appJs = await Bun.file(join(outDir, "app.js")).text();
-    expect(appJs).toContain("selectedIds.map(encodeURIComponent)");
+    expect(appJs).toContain("bundles/none?include=");
   });
 
   test("fails with a clear error when manifest.json is missing", async () => {
@@ -846,7 +846,7 @@ describe("@ubdf/web", () => {
     expect(preselected.subscribeLink.getAttribute("aria-disabled")).toBeNull();
     expect(preselected.subscribeLink.getAttribute("href")).toBe(
       `abp:subscribe?location=${encodeURIComponent(
-        "https://filters.example.test/ublock-ux-filters/custom.txt?include=alpha.com%3A%3Aclean,zeta.org%3A%3Aminimal",
+        "https://filters.example.test/ublock-ux-filters/bundles/none?include=alpha.com::clean,zeta.org::minimal",
       )}&title=${encodeURIComponent("uBlock UX filters: custom")}`,
     );
 
@@ -869,14 +869,14 @@ describe("@ubdf/web", () => {
     );
     expect(interactive.subscribeLink.getAttribute("href")).toBe(
       `abp:subscribe?location=${encodeURIComponent(
-        "https://cdn.example.org/ublock/custom.txt?include=alpha.com%3A%3Aclean,zeta.org%3A%3Aminimal",
+        "https://cdn.example.org/ublock/bundles/none?include=alpha.com::clean,zeta.org::minimal",
       )}&title=${encodeURIComponent("uBlock UX filters: custom")}`,
     );
 
     interactive.copyUrlButton.dispatch("click");
     await Promise.resolve();
     expect(interactive.copiedTexts.at(-1)).toBe(
-      "https://cdn.example.org/ublock/custom.txt?include=alpha.com%3A%3Aclean,zeta.org%3A%3Aminimal",
+      "https://cdn.example.org/ublock/bundles/none?include=alpha.com::clean,zeta.org::minimal",
     );
     expect(interactive.statusNode.textContent).toBe("Copied custom list URL");
 
@@ -948,25 +948,25 @@ describe("@ubdf/web", () => {
     expect(cssRes.headers.get("Content-Type")).toBe("text/css; charset=utf-8");
     expect(await cssRes.text()).toContain(":root");
 
-    const setRes = await handler(
-      new Request("http://localhost:8787/sets/all-defaults.txt"),
+    const bundleRes = await handler(
+      new Request("http://localhost:8787/bundles/all-defaults"),
     );
-    expect(setRes.status).toBe(200);
-    expect(setRes.headers.get("Content-Type")).toBe(
+    expect(bundleRes.status).toBe(200);
+    expect(bundleRes.headers.get("Content-Type")).toBe(
       "text/plain; charset=utf-8",
     );
-    expect(await setRes.text()).toContain("example.com##.banner");
+    expect(await bundleRes.text()).toContain("example.com##.banner");
 
     const customRes = await handler(
       new Request(
-        "http://localhost:8787/custom.txt?include=example.com::clean",
+        "http://localhost:8787/bundles/none?include=example.com::clean",
       ),
     );
     expect(customRes.status).toBe(200);
     expect(customRes.headers.get("Content-Type")).toBe(
       "text/plain; charset=utf-8",
     );
-    expect(await customRes.text()).toContain("! Includes: example.com::clean");
+    expect(await customRes.text()).toContain("! Included: example.com::clean");
 
     const missingRes = await handler(
       new Request("http://localhost:8787/does-not-exist.txt"),

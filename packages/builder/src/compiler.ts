@@ -18,10 +18,11 @@ import {
   resolve,
   sep,
 } from "node:path";
-import type { CanonicalFilterId, FilterSetMeta, HostMeta } from "@ubdf/schema";
+import type { BundleMeta, CanonicalFilterId, HostMeta } from "@ubdf/schema";
 import {
-  parseFilterSetMeta,
+  parseBundleMeta,
   parseHostMeta,
+  selectFilters,
   splitFilterToken,
   stripFragmentHeaders,
 } from "@ubdf/schema";
@@ -62,7 +63,7 @@ export interface CompileHooks {
 
 type ErrorCode =
   | "INVALID_META"
-  | "INVALID_SET"
+  | "INVALID_BUNDLE"
   | "LINT_FAILED"
   | "MISSING_INCLUDE"
   | "INCLUDE_CYCLE"
@@ -95,10 +96,10 @@ export interface CompiledEntry {
   sha256: string;
 }
 
-interface CompiledSet {
+interface CompiledBundle {
   name: string;
   description: string;
-  setPath: string;
+  path: string;
   members: CanonicalFilterId[];
 }
 
@@ -117,7 +118,7 @@ export interface CompiledManifest {
     string,
     { displayName: string; defaultVariant?: string; variants: string[] }
   >;
-  sets: Record<string, CompiledSet>;
+  bundles: Record<string, CompiledBundle>;
   aliases: Record<string, CanonicalFilterId>;
   entries: Partial<Record<CanonicalFilterId, CompiledEntry>>;
 }
@@ -542,24 +543,24 @@ export async function lintWorkspace(
   assertLint(reports);
 
   if (onlyHost === undefined) {
-    const directory = join(root, "sets");
+    const directory = join(root, "bundles");
     for (const filename of await list(root, directory)) {
       if (!filename.endsWith(".toml")) continue;
       const path = join(directory, filename);
       const raw = await readText(root, path);
-      let set: FilterSetMeta;
+      let bundle: BundleMeta;
       try {
-        set = parseFilterSetMeta(
+        bundle = parseBundleMeta(
           Bun.TOML.parse(raw),
           basename(filename, ".toml"),
         );
       } catch (error) {
         throw new FilterBuildError(
-          "INVALID_SET",
+          "INVALID_BUNDLE",
           `${path}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      const members = selectMembers(set, hosts, entries, aliases);
+      const members = selectMembers(bundle, hosts, entries, aliases);
       orderEntries(members, entries);
     }
   }
@@ -632,64 +633,43 @@ export function composeFragments(
 }
 
 function selectMembers(
-  set: FilterSetMeta,
+  bundle: BundleMeta,
   hosts: Map<string, HostMeta>,
   entries: Map<CanonicalFilterId, CompiledEntry>,
   aliases: Map<string, CanonicalFilterId>,
-) {
-  function resolveToken(
-    token: string,
-    allowHost: boolean,
-  ): CanonicalFilterId[] {
-    const parsed = splitFilterToken(token);
-    if (parsed?.variant !== undefined) {
-      const id = filterId(parsed.host, parsed.variant);
-      const target = aliases.get(id) ?? id;
-      if (entries.has(target)) return [target];
-    }
-    const host = parsed && hosts.get(parsed.host);
-    if (parsed && host) {
-      if (parsed.variant === undefined && allowHost) {
-        return Object.keys(host.variants).map((variant) =>
-          filterId(host.host, variant),
-        );
-      }
-      if (parsed.variant === undefined && host.default_variant !== undefined) {
-        return [filterId(host.host, host.default_variant)];
-      }
-    }
+): CanonicalFilterId[] {
+  const defaults = new Map<string, string>();
+  for (const { host, default_variant: variant } of hosts.values()) {
+    if (variant !== undefined) defaults.set(host, filterId(host, variant));
+  }
+  const start =
+    bundle.mode === "all-defaults"
+      ? [...defaults.values()]
+      : bundle.mode === "tag"
+        ? [...entries.values()]
+            .filter((entry) => entry.tags.includes(bundle.tag!))
+            .map((entry) => entry.id)
+        : [];
+  const { ids, unknown } = selectFilters(
+    { ids: new Set(entries.keys()), defaults, aliases },
+    start,
+    bundle.include,
+    bundle.exclude,
+  );
+  if (unknown.length > 0) {
     throw new FilterBuildError(
-      "INVALID_SET",
-      `Set ${set.name} references unknown filter ${token}`,
+      "INVALID_BUNDLE",
+      `Bundle ${bundle.name} references unknown filter ${unknown.join(", ")}`,
     );
   }
-
-  const members = new Set<CanonicalFilterId>();
-  if (set.mode === "all-defaults") {
-    for (const host of hosts.values()) {
-      if (host.default_variant !== undefined)
-        members.add(filterId(host.host, host.default_variant));
-    }
-  }
-  if (set.mode === "tag") {
-    for (const entry of entries.values()) {
-      if (entry.tags.includes(set.tag!)) members.add(entry.id);
-    }
-  }
-  for (const token of set.include ?? []) {
-    for (const id of resolveToken(token, false)) members.add(id);
-  }
-  for (const token of set.exclude ?? []) {
-    for (const id of resolveToken(token, true)) members.delete(id);
-  }
-  return [...members].sort();
+  return ids as CanonicalFilterId[];
 }
 
 const reservedPaths = [
   ".git",
   ".beads",
   "filters",
-  "sets",
+  "bundles",
   "packages",
   "node_modules",
 ];
@@ -742,14 +722,14 @@ async function isBuildOutput(directory: string) {
     "fragmentPath",
     /^raw\/[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+\.txt$/,
   );
-  const sets = artifactPaths(
+  const bundles = artifactPaths(
     manifest,
-    "sets",
-    "setPath",
-    /^sets\/[a-z0-9-]+\.txt$/,
+    "bundles",
+    "path",
+    /^bundles\/[a-z0-9-]+\.txt$/,
   );
-  if (!fragments || !sets) return false;
-  const expected = new Set(["manifest.json", ...fragments, ...sets]);
+  if (!fragments || !bundles) return false;
+  const expected = new Set(["manifest.json", ...fragments, ...bundles]);
   const found = new Set<string>();
   for (const file of await readdir(directory, {
     recursive: true,
@@ -1142,32 +1122,32 @@ export async function compileWorkspace(
       }
     }
     assertLint([...relevant].map((id) => reports.get(id)!));
-    const sets = new Map<string, CompiledSet>();
+    const bundles = new Map<string, CompiledBundle>();
     const expires = "1 day";
-    const directory = join(root, "sets");
+    const directory = join(root, "bundles");
     for (const filename of onlyHost === undefined
       ? await list(root, directory)
       : []) {
       if (!filename.endsWith(".toml")) continue;
       const path = join(directory, filename);
       const raw = await readText(root, path);
-      let set: FilterSetMeta;
+      let bundle: BundleMeta;
       try {
-        set = parseFilterSetMeta(
+        bundle = parseBundleMeta(
           Bun.TOML.parse(raw),
           basename(filename, ".toml"),
         );
       } catch (error) {
         throw new FilterBuildError(
-          "INVALID_SET",
+          "INVALID_BUNDLE",
           `${path}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      const members = selectMembers(set, hosts, entries, aliases);
+      const members = selectMembers(bundle, hosts, entries, aliases);
       const ids = orderEntries(members, entries);
-      const setPath = `sets/${set.name}.txt`;
+      const bundlePath = `bundles/${bundle.name}.txt`;
       const header = [
-        `! Title: ${set.name}`,
+        `! Title: ${bundle.name}`,
         `! Expires: ${expires}`,
         `! Version: ${options.gitSha}`,
         `! Homepage: ${options.homepageUrl}`,
@@ -1177,11 +1157,11 @@ export async function compileWorkspace(
         ids,
         (id) => files.get(entries.get(id)!.fragmentPath)!,
       );
-      files.set(setPath, `${header}\n\n${content}`);
-      sets.set(set.name, {
-        name: set.name,
-        description: set.description,
-        setPath,
+      files.set(bundlePath, `${header}\n\n${content}`);
+      bundles.set(bundle.name, {
+        name: bundle.name,
+        description: bundle.description,
+        path: bundlePath,
         members,
       });
     }
@@ -1218,7 +1198,7 @@ export async function compileWorkspace(
           ];
         }),
       ),
-      sets: Object.fromEntries(sets),
+      bundles: Object.fromEntries(bundles),
       aliases: Object.fromEntries(
         [...aliases].filter(([, id]) => entries.has(id)),
       ),

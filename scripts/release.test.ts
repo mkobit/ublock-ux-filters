@@ -235,8 +235,8 @@ async function setupRelease() {
       const input = join(base, `input-${sha}`);
       const list = `! Title: all-defaults\n! Version: ${sha.slice(0, 7)}\n${rules}`;
       for (const dir of [staged, input]) {
-        await mkdir(join(dir, "sets"), { recursive: true });
-        await writeFile(join(dir, "sets/all-defaults.txt"), list);
+        await mkdir(join(dir, "bundles"), { recursive: true });
+        await writeFile(join(dir, "bundles/all-defaults.txt"), list);
       }
       await writeFile(join(input, "manifest.json"), `{"version":"${sha}"}`);
       const bundle = join(staged, "dist-bundle.tar.gz");
@@ -247,7 +247,7 @@ async function setupRelease() {
         "-C",
         input,
         "manifest.json",
-        "sets",
+        "bundles",
       ]);
       return { sha, staged };
     },

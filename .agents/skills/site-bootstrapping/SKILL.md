@@ -33,4 +33,4 @@ mise exec -- bd mol pour mol-new-filter-site --var host=<host> --var goal="<goal
 
 ## 3. Execute stages
 
-- Follow [filter-authoring](../filter-authoring/SKILL.md) for host package creation, `filter.toml` fields, `.ubo` authoring, set membership, and build validation rules.
+- Follow [filter-authoring](../filter-authoring/SKILL.md) for host package creation, `filter.toml` fields, `.ubo` authoring, bundle membership, and build validation rules.

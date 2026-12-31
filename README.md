@@ -253,8 +253,8 @@ The redirect check ignores the scheme, `www.`, query, fragment, trailing slash, 
   mise exec -- bun run capture --host news.ycombinator.com
   ```
 
-- **Pull requests:** CI captures the affected filters, and the [preview workflow](.github/workflows/preview.yml) shows the images in a comment on the pull request.
-  Pull requests from other people need the `preview-approved` label, added after the last push.
+- **Pull requests:** Get screenshots for affected filters from the `visual-capture` artifact in CI.
+  If the pull request gets a Cloudflare preview, the [preview workflow](.github/workflows/preview.yml) adds the screenshots to a comment.
   Sites with `ci = false` are listed as not captured.
 
 - **On-demand README demos:** capture a still PNG or animated WebP under `filters/<host>/assets/<variant>-<label>.<ext>` (requires local `ffmpeg` for `--format webp`):
@@ -333,8 +333,9 @@ See [the preview toolchain refresh guide](docs/preview-toolchain-refresh.md) for
 
 ## Pull request previews
 
-A pull request build has no secrets and uploads the built site.
-[`preview.yml`](.github/workflows/preview.yml) runs from `main` and deploys that site as the [Cloudflare Preview](https://developers.cloudflare.com/workers/previews/) `pr-N`.
+CI compares the proposed catalog with the catalog from the base commit. It uploads the site when catalog content changes.
+The comparison ignores build identifiers and changes to filter rule text and counts.
+[`preview.yml`](.github/workflows/preview.yml) runs from `main` and deploys the uploaded catalog as the [Cloudflare Preview](https://developers.cloudflare.com/workers/previews/) `pr-N`.
 It does not check out or run pull request code.
 It deploys your own pull requests, and other pull requests that have the `preview-approved` label.
 Add the label after the last push. A later push needs the label again (remove it, then add it).

@@ -57,6 +57,12 @@ jobs:
               exit 0
             fi
           fi
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=preview-catalog" \
+            --jq 'any(.artifacts[]; .name == "preview-catalog" and .expired == false)')
+          if [ "$artifact" != true ]; then
+            echo "Pull request $pr has no changed catalog artifact for $SHA."
+            exit 0
+          fi
           { echo "pr=$pr"; echo "sha=$SHA"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
 
   deploy:
@@ -75,6 +81,7 @@ jobs:
       cancel-in-progress: false
     env:
       PR: ${{ needs.select.outputs.pr }}
+      PREVIEW_URL_PLACEHOLDER: https://preview.invalid
     steps:
       # No ref: this is main.
       - uses: actions/checkout@v7.0.1
@@ -89,7 +96,7 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v8.0.2
         with:
-          name: preview-site
+          name: preview-catalog
           # The directory that the Wrangler config on main serves.
           path: dist-web
           run-id: ${{ needs.select.outputs.run }}
@@ -106,14 +113,14 @@ jobs:
       - name: Reject symbolic links
         if: steps.download.outcome == 'success'
         run: test -z "$(find dist-web -type l)"
-      # The script on main copies only checked PNG files. PREVIEW_URL is replaced after the deployment.
+      # The script on main copies only checked PNG files. The reserved URL is replaced after deployment.
       - name: Add the screenshots to the preview
         if: steps.download.outcome == 'success'
         env:
           SHA: ${{ needs.select.outputs.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/visual-capture"
-          bun packages/preview/src/pr-images.ts "$RUNNER_TEMP/visual-capture" dist-web PREVIEW_URL "$SHA" "$RUNNER_TEMP/comment.md"
+          bun packages/preview/src/pr-images.ts "$RUNNER_TEMP/visual-capture" dist-web "$PREVIEW_URL_PLACEHOLDER" "$SHA" "$RUNNER_TEMP/comment.md"
       - name: Deploy the preview
         id: deploy
         if: steps.download.outcome == 'success'
@@ -137,7 +144,8 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          sed -i "s|PREVIEW_URL|$URL|g" "$RUNNER_TEMP/comment.md"
+          comment=$(<"$RUNNER_TEMP/comment.md")
+          printf '%s\n' "${comment//"$PREVIEW_URL_PLACEHOLDER"/"$URL"}" > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
 
   cleanup:

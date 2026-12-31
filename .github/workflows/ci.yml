@@ -42,17 +42,49 @@ jobs:
           WEB_BASE_URL: https://example.invalid
       - run: bun test
       - run: bun run typecheck
-      - name: Build the preview site
-        if: github.event_name == 'pull_request'
-        run: bun run build:web
-        env:
-          WEB_BASE_URL: https://pr-${{ github.event.pull_request.number }}-ublock-ux-filters.mkobit-cloudflare.workers.dev
-      - name: Upload the built site for the preview
-        if: github.event_name == 'pull_request'
+
+  catalog-preview:
+    needs: checks
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A comparison failure leaves no deployable artifact. Required checks and screenshots still run.
+    continue-on-error: true
+    env:
+      WEB_BASE_URL: https://pr-${{ github.event.pull_request.number }}-ublock-ux-filters.mkobit-cloudflare.workers.dev
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
+      - name: Build the proposed catalog
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun run build:web
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .preview-base
+          persist-credentials: false
+      - name: Build the base catalog
+        working-directory: .preview-base
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun run build:web
+      - name: Compare catalog content
+        id: catalog
+        run: bun scripts/compare-preview-catalogs.ts .preview-base/dist-web dist-web >> "$GITHUB_OUTPUT"
+      - name: Upload the changed catalog
+        if: steps.catalog.outputs.changed == 'true'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: preview-site
+          name: preview-catalog
           path: dist-web
+          if-no-files-found: error
           retention-days: 7
 
   visual-capture:

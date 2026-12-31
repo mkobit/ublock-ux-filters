@@ -49,33 +49,3 @@ export function readList<T>(
     readItem(item, `${field}[${index}]`),
   );
 }
-
-export function readParsed<T>(
-  value: unknown,
-  field: string,
-  parse: (text: string) => T | null,
-  expected: string,
-): T {
-  return parse(readText(value, field)) ?? invalid(field, expected);
-}
-
-export function readCount(value: unknown, field: string): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? value
-    : invalid(field, "a nonnegative integer");
-}
-
-export function readMap<K, V>(
-  value: unknown,
-  field: string,
-  key: (text: string, field: string) => K,
-  item: (value: unknown, field: string, key: K) => V,
-): Map<K, V> {
-  const result = new Map<K, V>();
-  for (const [text, raw] of Object.entries(readRecord(value, field))) {
-    const path = `${field}.${text}`;
-    const parsedKey = key(text, path);
-    result.set(parsedKey, item(raw, path, parsedKey));
-  }
-  return result;
-}

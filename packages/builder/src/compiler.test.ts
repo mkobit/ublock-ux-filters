@@ -8,6 +8,8 @@ import {
   parseGitSha,
   parseHost,
   parseHttpsUrl,
+  readJson,
+  readRecord,
 } from "@ubdf/schema";
 import type { FilterParserAdapter, LintOptions } from "./compiler.ts";
 import { compileWorkspace, lintWorkspace } from "./compiler.ts";
@@ -223,15 +225,18 @@ include = ["a.example"]
     );
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    expect(
-      (await Bun.file(join(root, "incremental/manifest.json")).json()).bundles
-        .all.members,
+    expect<unknown>(
+      [
+        ...parseBuildManifest(
+          await readJson(Bun.file(join(root, "incremental/manifest.json"))),
+        ).bundles.values(),
+      ].find((bundle) => bundle.name === "all")?.members,
     ).toEqual(["a.example/dark"]);
 
     await rm(join(root, "filters/b.example"), { recursive: true });
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    expect(
+    expect<unknown>(
       await Bun.file(join(root, "incremental/raw/b.example/dark.txt")).exists(),
     ).toBe(false);
 
@@ -272,18 +277,24 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
     await rm(join(root, ".filter-build-cache"), { recursive: true });
     await compileWorkspace(options, spy);
     const [cache] = await readdir(join(root, ".filter-build-cache"));
-    await Bun.write(join(root, ".filter-build-cache", cache!), "not json");
+    if (cache === undefined) throw new Error("Expected a cache file");
+    await Bun.write(join(root, ".filter-build-cache", cache), "not json");
     await compileWorkspace(options, spy);
-    const cachePath = join(root, ".filter-build-cache", cache!);
-    const validCache = await Bun.file(cachePath).json();
-    validCache.variants["a.example/dark"].ruleCount = 99;
+    const cachePath = join(root, ".filter-build-cache", cache);
+    const validCache = readRecord(await readJson(Bun.file(cachePath)), "cache");
+    const variants = readRecord(validCache.variants, "variants");
+    const variant = readRecord(variants["a.example/dark"], "variant");
+    variants["a.example/dark"] = { ...variant, ruleCount: 99 };
+    validCache.variants = variants;
     await Bun.write(cachePath, `${JSON.stringify(validCache)}\n`);
     await compileWorkspace(options, spy);
     expect(calls).toBe(4);
     expect(
-      (await Bun.file(join(root, "incremental/manifest.json")).json()).entries[
-        "a.example/dark"
-      ].ruleCount,
+      [
+        ...parseBuildManifest(
+          await readJson(Bun.file(join(root, "incremental/manifest.json"))),
+        ).entries,
+      ].find(([id]) => id === "a.example/dark")?.[1].ruleCount,
     ).toBe(1);
     expect(
       await Bun.file(join(root, "incremental/manifest.json")).exists(),
@@ -330,9 +341,7 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
       [...manifest.bundles.values()].find((bundle) => bundle.name === "manual")
         ?.members,
     ).toEqual(["a.example/dark"]);
-    const raw: unknown = await Bun.file(
-      join(root, "dist/manifest.json"),
-    ).json();
+    const raw = await readJson(Bun.file(join(root, "dist/manifest.json")));
     expect(parseBuildManifest(raw)).toEqual(manifest);
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
@@ -648,10 +657,12 @@ test("Recovers the last valid output after an interruption between renames and p
     // Even if the next build fails lint, the interrupted previous output is recovered.
     await Bun.write(join(root, "filters/a.example/dark.ubo"), "BROKEN");
     await expect(build(root)).rejects.toMatchObject({ code: "LINT_FAILED" });
-    expect(
-      (await Bun.file(join(root, "dist/manifest.json")).json()).version,
+    expect<unknown>(
+      parseBuildManifest(
+        await readJson(Bun.file(join(root, "dist/manifest.json"))),
+      ).version,
     ).toBe("abcdef1");
-    expect(
+    expect<unknown>(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
     expect(await Bun.file(join(root, ".dist.filter-build.lock")).exists()).toBe(
@@ -690,7 +701,7 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     await writeHost(root, "a.example");
     await writeBundle(root, "all", "all-defaults");
 
-    let releaseFirst!: () => void;
+    let releaseFirst = () => {};
     let markFirstEntered!: () => void;
     const firstEntered = new Promise<void>((resolve) => {
       markFirstEntered = resolve;
@@ -734,7 +745,8 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     }
     expect(caught).toBeInstanceOf(Error);
     expect(caught).toMatchObject({ code: "EEXIST" });
-    const message = (caught as Error).message;
+    if (!(caught instanceof Error)) throw new Error("Expected an error");
+    const message = caught.message;
     expect(message).toContain(`PID ${process.pid}`);
     expect(message).toContain(".dist.filter-build.lock");
     expect(message).toContain("dist");
@@ -742,8 +754,10 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     releaseFirst();
     const manifest = await firstBuild;
     expect<string>(manifest.version).toBe("abcdef1");
-    expect(
-      (await Bun.file(join(root, "dist/manifest.json")).json()).version,
+    expect<unknown>(
+      parseBuildManifest(
+        await readJson(Bun.file(join(root, "dist/manifest.json"))),
+      ).version,
     ).toBe("abcdef1");
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),

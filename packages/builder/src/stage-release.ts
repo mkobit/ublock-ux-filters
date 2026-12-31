@@ -10,7 +10,7 @@ import {
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseBuildManifest } from "@ubdf/schema";
+import { parseBuildManifest, parseJson } from "@ubdf/schema";
 import { orderEntries } from "./compiler.ts";
 
 const rootDir = fileURLToPath(new URL("../../../", import.meta.url));
@@ -48,7 +48,7 @@ async function stageRelease() {
   const manifestBytes = await readDistFile("manifest.json");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(manifestBytes.toString("utf8"));
+    parsed = parseJson(manifestBytes.toString("utf8"));
   } catch {
     return fail("dist/manifest.json is not valid JSON");
   }
@@ -63,16 +63,18 @@ async function stageRelease() {
   }
 
   for (const [name, bundle] of manifest.bundles) {
-    const content = files.get(bundle.path)!.toString("utf8");
+    const bytes = files.get(bundle.path);
+    if (bytes === undefined)
+      return fail(`Missing release file: dist/${bundle.path}`);
+    const content = bytes.toString("utf8");
     const included = orderEntries(bundle.members, manifest.entries).join(", ");
-    const expectedHeader =
-      [
-        `! Title: ${name}`,
-        `! Expires: ${manifest.expires}`,
-        `! Version: ${manifest.version}`,
-        `! Homepage: ${homepageUrl}`,
-        `! Included: ${included}`,
-      ].join("\n") + "\n\n";
+    const expectedHeader = `${[
+      `! Title: ${name}`,
+      `! Expires: ${manifest.expires}`,
+      `! Version: ${manifest.version}`,
+      `! Homepage: ${homepageUrl}`,
+      `! Included: ${included}`,
+    ].join("\n")}\n\n`;
     if (!content.startsWith(expectedHeader)) {
       return fail(
         `dist/${bundle.path} has a header that does not match its manifest`,

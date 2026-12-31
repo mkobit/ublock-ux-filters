@@ -14,6 +14,8 @@ export type BuildVersion = Brand<"BuildVersion">;
 export type GitRef = Brand<"GitRef">;
 export type Sha256 = Brand<"Sha256">;
 
+// Branded text assertions below follow predicates that establish each brand's invariant.
+
 export const EMPTY_BUNDLE = "none";
 export type BundleSelection = BundleName | typeof EMPTY_BUNDLE;
 
@@ -31,7 +33,8 @@ export const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export function parseHost(text: string): Host | null {
   return text.length <= 253 &&
     text.split(".").every((label) => hostLabel.test(label))
-    ? (text as Host)
+    ? // The predicate validates host length and every label.
+      (text as Host)
     : null;
 }
 
@@ -52,6 +55,7 @@ export function parsePreviewLabel(text: string): PreviewLabel | null {
 }
 
 export function filterId(host: Host, variant: VariantName): FilterId {
+  // Validated Host and VariantName inputs establish both FilterId components.
   return `${host}/${variant}` as FilterId;
 }
 
@@ -89,6 +93,7 @@ export function filterIdParts(id: FilterId): {
 } {
   const separator = id.indexOf("/");
   return {
+    // A FilterId is composed only from validated Host and VariantName values.
     host: id.slice(0, separator) as Host,
     variant: id.slice(separator + 1) as VariantName,
   };
@@ -102,6 +107,7 @@ export function parseHttpsUrl(
   text: string,
 ): { text: HttpsUrl; url: URL } | null {
   const url = URL.parse(text);
+  // Preserve exact URL text after parsing confirms the HTTPS protocol.
   return url?.protocol === "https:" ? { text: text as HttpsUrl, url } : null;
 }
 
@@ -112,6 +118,7 @@ export function parseBaseUrl(text: string): BaseUrl | null {
   try {
     const url = new URL(trimmed.endsWith("/") ? trimmed : `${trimmed}/`);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    // The parsed URL and protocol check establish the BaseUrl invariant.
     return url as BaseUrl;
   } catch {
     return null;
@@ -124,7 +131,8 @@ export function parseGitRef(text: string): GitRef | null {
     !text.startsWith("-") &&
     // biome-ignore lint/suspicious/noControlCharactersInRegex: Git arguments must exclude ASCII control characters.
     !/[\x00-\x1f\x7f]/.test(text)
-    ? (text as GitRef)
+    ? // The predicate excludes empty, option-like, and control-character text.
+      (text as GitRef)
     : null;
 }
 

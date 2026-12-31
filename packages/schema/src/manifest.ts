@@ -1,12 +1,5 @@
-import type {
-  BuildVersion,
-  BundleName,
-  FilterId,
-  Host,
-  Sha256,
-  Tag,
-  VariantName,
-} from "./domain.ts";
+import * as z from "zod/mini";
+import type { BundleName, FilterId, Host, VariantName } from "./domain.ts";
 import {
   filterId,
   filterIdParts,
@@ -19,136 +12,92 @@ import {
   parseVariantName,
 } from "./domain.ts";
 import {
-  invalid,
-  readCount,
-  readList,
-  readMap,
-  readParsed,
-  readRecord,
-  readText,
-} from "./readers.ts";
+  domainMap,
+  domainText,
+  nonemptyText,
+  nonnegativeCount,
+  parseSchema,
+} from "./json-schema.ts";
+import { invalid } from "./readers.ts";
 
-export interface ManifestHost {
-  displayName: string;
+const hostSchema = z.object({
+  displayName: nonemptyText,
+  defaultVariant: z.optional(domainText(parseVariantName, "a variant name")),
+  variants: z.array(domainText(parseVariantName, "a variant name")),
+});
+
+const bundleSchema = z.object({
+  name: nonemptyText,
+  description: nonemptyText,
+  path: nonemptyText,
+  members: z.array(domainText(parseFilterId, "a host/variant ID")),
+});
+
+const entrySchema = z.object({
+  // The duplicated ID, host, and variant fields are compared with the typed
+  // entries key below. The key establishes their brands without reparsing.
+  id: nonemptyText,
+  host: nonemptyText,
+  variant: nonemptyText,
+  description: nonemptyText,
+  tags: z.array(domainText(parseTag, "a tag")),
+  resolvedIncludes: z.array(domainText(parseFilterId, "a host/variant ID")),
+  fragmentPath: nonemptyText,
+  ruleCount: nonnegativeCount,
+  sha256: domainText(parseSha256, "a SHA-256 digest"),
+});
+
+const manifestSchema = z.object({
+  version: domainText(parseBuildVersion, "a build version"),
+  generatedAt: nonemptyText,
+  expires: nonemptyText,
+  hosts: domainMap(domainText(parseHost, "a host"), hostSchema),
+  bundles: domainMap(
+    domainText(parseBundleName, "a bundle name"),
+    bundleSchema,
+  ),
+  aliases: domainMap(
+    domainText(parseFilterId, "a host/variant ID"),
+    domainText(parseFilterId, "a host/variant ID"),
+  ),
+  entries: domainMap(
+    domainText(parseFilterId, "a host/variant ID"),
+    entrySchema,
+  ),
+});
+
+export type ManifestHost = Omit<
+  z.output<typeof hostSchema>,
+  "defaultVariant"
+> & {
   defaultVariant?: VariantName;
-  variants: VariantName[];
-}
+};
 
-export interface ManifestBundle {
+export type ManifestBundle = Omit<z.output<typeof bundleSchema>, "name"> & {
   name: BundleName;
-  description: string;
-  path: string;
-  members: FilterId[];
-}
+};
 
-export interface ManifestEntry {
-  id: FilterId;
-  host: Host;
-  variant: VariantName;
-  description: string;
-  tags: Tag[];
-  resolvedIncludes: FilterId[];
-  fragmentPath: string;
-  ruleCount: number;
-  sha256: Sha256;
-}
+export type ManifestEntry = Omit<
+  z.output<typeof entrySchema>,
+  "id" | "host" | "variant"
+> & { id: FilterId; host: Host; variant: VariantName };
 
-export interface BuildManifest {
-  version: BuildVersion;
-  generatedAt: string;
-  expires: string;
+export type BuildManifest = Omit<
+  z.output<typeof manifestSchema>,
+  "hosts" | "bundles" | "aliases" | "entries"
+> & {
   hosts: ReadonlyMap<Host, ManifestHost>;
   bundles: ReadonlyMap<BundleName, ManifestBundle>;
   aliases: ReadonlyMap<FilterId, FilterId>;
   entries: ReadonlyMap<FilterId, ManifestEntry>;
-}
+};
 
-function readHost(value: unknown, field: string): ManifestHost {
-  const raw = readRecord(value, field);
-  const displayName = readText(raw.displayName, `${field}.displayName`);
-  const variants = readList(raw.variants, `${field}.variants`, readVariantName);
-  const defaultVariant =
-    raw.defaultVariant === undefined
-      ? undefined
-      : readVariantName(raw.defaultVariant, `${field}.defaultVariant`);
-  return {
-    displayName,
-    variants,
-    ...(defaultVariant === undefined ? {} : { defaultVariant }),
-  };
-}
-
-function readVariantName(value: unknown, field: string): VariantName {
-  return readParsed(value, field, parseVariantName, "a variant name");
-}
-
-function readBundle(
-  value: unknown,
-  field: string,
-  name: BundleName,
-): ManifestBundle {
-  const raw = readRecord(value, field);
-  if (raw.name !== name) return invalid(`${field}.name`, "the bundle name");
-  const path = `bundles/${name}.txt`;
-  if (raw.path !== path) return invalid(`${field}.path`, path);
-  return {
-    name,
-    description: readText(raw.description, `${field}.description`),
-    path,
-    members: readList(raw.members, `${field}.members`, readFilterId),
-  };
-}
-
-function readFilterId(value: unknown, field: string): FilterId {
-  return readParsed(value, field, parseFilterId, "a host/variant ID");
-}
-
-function readEntry(value: unknown, field: string, id: FilterId): ManifestEntry {
-  const raw = readRecord(value, field);
-  const { host, variant } = filterIdParts(id);
-  if (raw.id !== id) return invalid(`${field}.id`, "the entry ID");
-  if (raw.host !== host)
-    return invalid(`${field}.host`, "the host from the entry ID");
-  if (raw.variant !== variant)
-    return invalid(`${field}.variant`, "the variant from the entry ID");
-  const fragmentPath = `raw/${id}.txt`;
-  if (raw.fragmentPath !== fragmentPath)
-    return invalid(`${field}.fragmentPath`, fragmentPath);
-  return {
-    id,
-    host,
-    variant,
-    description: readText(raw.description, `${field}.description`),
-    tags: readList(raw.tags, `${field}.tags`, (item, path) =>
-      readParsed(item, path, parseTag, "a tag"),
-    ),
-    resolvedIncludes: readList(
-      raw.resolvedIncludes,
-      `${field}.resolvedIncludes`,
-      readFilterId,
-    ),
-    fragmentPath,
-    ruleCount: readCount(raw.ruleCount, `${field}.ruleCount`),
-    sha256: readParsed(
-      raw.sha256,
-      `${field}.sha256`,
-      parseSha256,
-      "a SHA-256 digest",
-    ),
-  };
-}
-
-function checkManifestReferences({
-  hosts,
-  bundles,
-  aliases,
-  entries,
-}: BuildManifest): void {
+function checkManifestReferences(manifest: BuildManifest): void {
   const listed = new Set<FilterId>();
-  for (const [host, meta] of hosts) {
+  for (const [host, meta] of manifest.hosts) {
     meta.variants.forEach((variant, index) => {
       const id = filterId(host, variant);
-      if (!entries.has(id))
+      if (!manifest.entries.has(id))
         invalid(
           `hosts.${host}.variants[${index}]`,
           "a variant with a manifest entry",
@@ -162,52 +111,73 @@ function checkManifestReferences({
       invalid(`hosts.${host}.defaultVariant`, "a variant listed for this host");
     }
   }
-  for (const [id, entry] of entries) {
+  for (const [id, entry] of manifest.entries) {
     if (!listed.has(id))
       invalid(`entries.${id}.id`, "a filter listed under its host");
     entry.resolvedIncludes.forEach((include, index) => {
-      if (!entries.has(include))
+      if (!manifest.entries.has(include))
         invalid(
           `entries.${id}.resolvedIncludes[${index}]`,
           "an existing filter ID",
         );
     });
   }
-  for (const [name, bundle] of bundles) {
+  for (const [name, bundle] of manifest.bundles) {
     bundle.members.forEach((id, index) => {
-      if (!entries.has(id))
+      if (!manifest.entries.has(id))
         invalid(`bundles.${name}.members[${index}]`, "an existing filter ID");
     });
   }
-  for (const [source, target] of aliases) {
-    if (!entries.has(target))
+  for (const [source, target] of manifest.aliases) {
+    if (!manifest.entries.has(target))
       invalid(`aliases.${source}`, "an existing filter ID");
   }
 }
 
 export function parseBuildManifest(value: unknown): BuildManifest {
-  const raw = readRecord(value, "manifest");
-  const version = readText(raw.version, "version");
-  const parsedVersion = parseBuildVersion(version);
-  if (parsedVersion === null) return invalid("version", "a build version");
+  const parsed = parseSchema(manifestSchema, value, "manifest");
+
+  const hosts = new Map<Host, ManifestHost>();
+  for (const [host, raw] of parsed.hosts) {
+    hosts.set(host, {
+      displayName: raw.displayName,
+      variants: raw.variants,
+      ...(raw.defaultVariant === undefined
+        ? {}
+        : { defaultVariant: raw.defaultVariant }),
+    });
+  }
+
+  const bundles = new Map<BundleName, ManifestBundle>();
+  for (const [name, raw] of parsed.bundles) {
+    if (raw.name !== name) invalid(`bundles.${name}.name`, "the bundle name");
+    const path = `bundles/${name}.txt`;
+    if (raw.path !== path) invalid(`bundles.${name}.path`, path);
+    bundles.set(name, { ...raw, name, path });
+  }
+
+  const entries = new Map<FilterId, ManifestEntry>();
+  for (const [id, raw] of parsed.entries) {
+    const { host, variant } = filterIdParts(id);
+    if (raw.id !== id) invalid(`entries.${id}.id`, "the entry ID");
+    if (raw.host !== host)
+      invalid(`entries.${id}.host`, "the host from the entry ID");
+    if (raw.variant !== variant)
+      invalid(`entries.${id}.variant`, "the variant from the entry ID");
+    const fragmentPath = `raw/${id}.txt`;
+    if (raw.fragmentPath !== fragmentPath)
+      invalid(`entries.${id}.fragmentPath`, fragmentPath);
+    entries.set(id, { ...raw, id, host, variant, fragmentPath });
+  }
+
   const manifest: BuildManifest = {
-    version: parsedVersion,
-    generatedAt: readText(raw.generatedAt, "generatedAt"),
-    expires: readText(raw.expires, "expires"),
-    hosts: readMap(
-      raw.hosts,
-      "hosts",
-      (key, field) => readParsed(key, field, parseHost, "a host"),
-      readHost,
-    ),
-    bundles: readMap(
-      raw.bundles,
-      "bundles",
-      (key, field) => readParsed(key, field, parseBundleName, "a bundle name"),
-      readBundle,
-    ),
-    aliases: readMap(raw.aliases, "aliases", readFilterId, readFilterId),
-    entries: readMap(raw.entries, "entries", readFilterId, readEntry),
+    version: parsed.version,
+    generatedAt: parsed.generatedAt,
+    expires: parsed.expires,
+    hosts,
+    bundles,
+    aliases: parsed.aliases,
+    entries,
   };
   checkManifestReferences(manifest);
   return manifest;

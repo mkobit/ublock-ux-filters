@@ -39,8 +39,8 @@ describe("verifyCanary", () => {
       async navigate(url) {
         navigated.push(url.toString());
       },
-      async executeScript<T>() {
-        return CANARY_EXPECTED_COLOR as T;
+      async executeScript() {
+        return CANARY_EXPECTED_COLOR;
       },
     };
 
@@ -58,9 +58,9 @@ describe("verifyCanary", () => {
     let checks = 0;
     const driver: CanaryDriver = {
       async navigate() {},
-      async executeScript<T>() {
+      async executeScript() {
         checks += 1;
-        return (checks >= 3 ? CANARY_EXPECTED_COLOR : "rgb(0, 0, 0)") as T;
+        return checks >= 3 ? CANARY_EXPECTED_COLOR : "rgb(0, 0, 0)";
       },
     };
 
@@ -75,8 +75,8 @@ describe("verifyCanary", () => {
   test("throws CaptureFailureError with UBO_LOAD_ERROR on timeout", async () => {
     const driver: CanaryDriver = {
       async navigate() {},
-      async executeScript<T>() {
-        return "rgb(0, 0, 0)" as T;
+      async executeScript() {
+        return "rgb(0, 0, 0)";
       },
     };
 
@@ -85,12 +85,9 @@ describe("verifyCanary", () => {
       throw new Error("Expected verifyCanary to throw");
     } catch (error) {
       expect(error).toBeInstanceOf(CaptureFailureError);
-      expect((error as CaptureFailureError).captureError.kind).toBe(
-        "UBO_LOAD_ERROR",
-      );
-      expect((error as CaptureFailureError).message).toContain(
-        "observed: rgb(0, 0, 0)",
-      );
+      if (!(error instanceof CaptureFailureError)) throw error;
+      expect(error.captureError.kind).toBe("UBO_LOAD_ERROR");
+      expect(error.message).toContain("observed: rgb(0, 0, 0)");
     }
   });
 });

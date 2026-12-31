@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import type { Host } from "../../schema/src/index.ts";
-import { parseBuildManifest } from "../../schema/src/index.ts";
+import { parseBuildManifest, readJson } from "../../schema/src/index.ts";
 import type { BuildManifest, VariantCatalogItem } from "./render.ts";
 import {
   normalizeBaseUrl,
@@ -60,7 +60,7 @@ async function readManifest(distDir: string): Promise<BuildManifest> {
       `Missing build manifest at ${manifestPath}. Run the filter build first.`,
     );
   }
-  const raw: unknown = await Bun.file(manifestPath).json();
+  const raw = await readJson(Bun.file(manifestPath));
   return parseBuildManifest(raw);
 }
 

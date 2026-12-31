@@ -1,13 +1,18 @@
 /// <reference lib="dom" />
 
-import type { BundleSelection, FilterId, Tag } from "../../schema/src/index.ts";
+import type {
+  BundleSelection,
+  FilterId,
+  Tag,
+} from "../../schema/src/domain.ts";
 import {
   EMPTY_BUNDLE,
   parseBaseUrl,
   parseBundleSelection,
   parseFilterId,
   parseTag,
-} from "../../schema/src/index.ts";
+} from "../../schema/src/domain.ts";
+import { parseJson } from "../../schema/src/readers.ts";
 import type { LoadedSelection } from "./address.ts";
 import {
   buildAddress,
@@ -24,7 +29,7 @@ function byId<T extends HTMLElement>(id: string, type: { new (): T }): T {
   return element;
 }
 
-const rawCatalog: unknown = JSON.parse(
+const rawCatalog = parseJson(
   byId("catalog-data", window.HTMLElement).textContent ?? "",
 );
 const catalog = parsePageCatalog(rawCatalog);

@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import { readJson } from "@ubdf/schema";
 import type { BrowserSession } from "./session.ts";
 
 export const NAVIGATION_TIMEOUT_MS = 30_000;
@@ -297,7 +298,7 @@ export class WebDriverClient {
         }),
       });
 
-      const value = responseValue(await sessionResponse.json());
+      const value = responseValue(await readJson(sessionResponse));
       if (
         !sessionResponse.ok ||
         !record(value) ||
@@ -338,7 +339,7 @@ export class WebDriverClient {
         }),
       },
     );
-    const value = responseValue(await response.json());
+    const value = responseValue(await readJson(response));
     if (!response.ok) {
       throw new Error(
         `${errorField(value, "error", "webdriver error")}: ${errorField(value, "message", response.statusText)}`,

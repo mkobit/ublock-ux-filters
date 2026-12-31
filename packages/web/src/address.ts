@@ -1,69 +1,23 @@
 import type {
-  BundleName,
+  BaseUrl,
   BundleSelection,
   FilterId,
   FilterName,
   Host,
-  SelectionCatalog,
-} from "../../schema/src/index.ts";
+} from "../../schema/src/domain.ts";
 import {
   EMPTY_BUNDLE,
   filterIdParts,
   formatFilterName,
-  invalid,
-  parseBundleName,
   parseBundleSelection,
-  parseFilterId,
   parseFilterName,
-  parseHost,
-  readList,
-  readMap,
-  readParsed,
-  readRecord,
-  selectFilters,
-} from "../../schema/src/index.ts";
+} from "../../schema/src/domain.ts";
+import type { PageCatalog } from "../../schema/src/page-catalog.ts";
+import type { SelectionCatalog } from "../../schema/src/selection.ts";
+import { selectFilters } from "../../schema/src/selection.ts";
 
-export interface PageCatalog extends SelectionCatalog {
-  bundles: ReadonlyMap<BundleName, readonly FilterId[]>;
-}
-
-export function parsePageCatalog(value: unknown): PageCatalog {
-  const raw = readRecord(value, "catalog");
-  const readId = (item: unknown, field: string) =>
-    readParsed(item, field, parseFilterId, "a host/variant ID");
-  const catalog: PageCatalog = {
-    ids: new Set(readList(raw.ids, "ids", readId)),
-    defaults: readMap(
-      raw.defaults,
-      "defaults",
-      (key, field) => readParsed(key, field, parseHost, "a host"),
-      readId,
-    ),
-    aliases: readMap(raw.aliases, "aliases", readId, readId),
-    bundles: readMap(
-      raw.bundles,
-      "bundles",
-      (key, field) => readParsed(key, field, parseBundleName, "a bundle name"),
-      (items, field) => readList(items, field, readId),
-    ),
-  };
-  for (const [host, id] of catalog.defaults) {
-    if (!catalog.ids.has(id) || filterIdParts(id).host !== host) {
-      invalid(`defaults.${host}`, "an existing filter ID for this host");
-    }
-  }
-  for (const [source, target] of catalog.aliases) {
-    if (!catalog.ids.has(target))
-      invalid(`aliases.${source}`, "an existing filter ID");
-  }
-  for (const [bundle, members] of catalog.bundles) {
-    members.forEach((id, index) => {
-      if (!catalog.ids.has(id))
-        invalid(`bundles.${bundle}[${index}]`, "an existing filter ID");
-    });
-  }
-  return catalog;
-}
+export type { PageCatalog } from "../../schema/src/page-catalog.ts";
+export { parsePageCatalog } from "../../schema/src/page-catalog.ts";
 
 export interface AddressNames {
   bundle: BundleSelection;
@@ -121,7 +75,7 @@ export function toQuery(names: Pick<AddressNames, "include" | "exclude">) {
   ].join("&");
 }
 
-export function buildAddress(baseUrl: string, names: AddressNames): string {
+export function buildAddress(baseUrl: BaseUrl, names: AddressNames): string {
   const query = toQuery(names);
   return new URL(
     `bundles/${names.bundle}${query ? `?${query}` : ""}`,

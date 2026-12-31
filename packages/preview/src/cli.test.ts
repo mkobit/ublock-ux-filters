@@ -11,7 +11,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
 import { compileWorkspace } from "@ubdf/builder/compiler";
-import { parseHostMeta } from "@ubdf/schema";
+import {
+  parseGitRef,
+  parseGitSha,
+  parseHost,
+  parseHostMeta,
+  parseHttpsUrl,
+  parsePreviewLabel,
+  parseVariantName,
+} from "@ubdf/schema";
 import { createLocalWebHandler } from "../../web/src/index.ts";
 import { CANARY_RULE } from "./canary.ts";
 import type { CaptureDependencies, PreviewDependencies } from "./cli.ts";
@@ -25,9 +33,45 @@ import {
   runPreview,
 } from "./cli.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
-import { CaptureFailureError } from "./webdriver.ts";
+import { CaptureFailureError, parseWebDriverUrl } from "./webdriver.ts";
 
 const tempDirs: string[] = [];
+
+function host(text: string) {
+  const parsed = parseHost(text);
+  if (parsed === null) throw new Error(`Invalid test host '${text}'`);
+  return parsed;
+}
+
+function variant(text: string) {
+  const parsed = parseVariantName(text);
+  if (parsed === null) throw new Error(`Invalid test variant '${text}'`);
+  return parsed;
+}
+
+function gitRef(text: string) {
+  const parsed = parseGitRef(text);
+  if (parsed === null) throw new Error(`Invalid test ref '${text}'`);
+  return parsed;
+}
+
+function gitSha(text: string) {
+  const parsed = parseGitSha(text);
+  if (parsed === null) throw new Error(`Invalid test SHA '${text}'`);
+  return parsed;
+}
+
+function httpsUrl(text: string) {
+  const parsed = parseHttpsUrl(text);
+  if (parsed === null) throw new Error(`Invalid test URL '${text}'`);
+  return parsed.text;
+}
+
+function previewLabel(text: string) {
+  const parsed = parsePreviewLabel(text);
+  if (parsed === null) throw new Error(`Invalid test label '${text}'`);
+  return parsed;
+}
 
 function createTempWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "ubouf-cli-test-"));
@@ -50,7 +94,7 @@ describe("parsePreviewArgs", () => {
       parsePreviewArgs(["preview", "--host", "news.ycombinator.com"]),
     ).toEqual({
       command: "preview",
-      host: "news.ycombinator.com",
+      source: { kind: "filter", host: host("news.ycombinator.com") },
       keepProfile: false,
     });
   });
@@ -67,17 +111,20 @@ describe("parsePreviewArgs", () => {
       ]),
     ).toEqual({
       command: "preview",
-      host: "ebay.com",
-      variant: "dark-mode-github-dark",
+      source: {
+        kind: "filter",
+        host: host("ebay.com"),
+        variant: variant("dark-mode-github-dark"),
+      },
       keepProfile: true,
     });
   });
 
   test("parses --list and rejects it together with --host or --variant", () => {
     const list = "dark-mode?exclude=ebay.com";
-    expect(parsePreviewArgs(["preview", "--list", list])).toEqual({
+    expect(parsePreviewArgs(["preview", "--list", list])).toMatchObject({
       command: "preview",
-      list,
+      source: { kind: "list", address: { input: list } },
       keepProfile: false,
     });
     for (const extra of [
@@ -103,6 +150,18 @@ describe("parsePreviewArgs", () => {
     expect(() => parsePreviewArgs(["preview", "--host"])).toThrow(
       /Usage: preview/,
     );
+    expect(() =>
+      parsePreviewArgs(["preview", "--host", "invalid host"]),
+    ).toThrow(/Usage: preview/);
+    expect(() =>
+      parsePreviewArgs([
+        "preview",
+        "--host",
+        "example.com",
+        "--variant",
+        "Not-valid",
+      ]),
+    ).toThrow(/Usage: preview/);
     expect(() =>
       parsePreviewArgs(["preview", "--host", "--keep-profile"]),
     ).toThrow(/Usage: preview/);
@@ -151,13 +210,19 @@ describe("resolveVariantName", () => {
 
   test("returns requested variant when present", () => {
     expect<string>(
-      resolveVariantName(parseHostMeta(baseMetaInput, "example.com"), "beta"),
+      resolveVariantName(
+        parseHostMeta(baseMetaInput, "example.com"),
+        variant("beta"),
+      ),
     ).toBe("beta");
   });
 
   test("throws when requested variant does not exist", () => {
     expect(() =>
-      resolveVariantName(parseHostMeta(baseMetaInput, "example.com"), "gamma"),
+      resolveVariantName(
+        parseHostMeta(baseMetaInput, "example.com"),
+        variant("gamma"),
+      ),
     ).toThrow(
       /Unknown variant 'gamma' for host 'example\.com'\. Available variants: alpha, beta/,
     );
@@ -225,18 +290,17 @@ label = "hn-algolia"
       "utf8",
     );
 
-    const config = loadPreviewConfig(rootDir, "news.ycombinator.com");
-    expect(config.host).toBe("news.ycombinator.com");
-    expect(config.variant).toBe("dark-mode");
-    expect<string[]>(config.targets.map((target) => target.url)).toEqual([
-      "https://news.ycombinator.com/",
-      "https://hn.algolia.com/",
-    ]);
+    const config = loadPreviewConfig(rootDir, host("news.ycombinator.com"));
+    expect(String(config.host)).toBe("news.ycombinator.com");
+    expect(String(config.variant)).toBe("dark-mode");
+    expect<string[]>(
+      config.targets.map((target) => String(target.url)),
+    ).toEqual(["https://news.ycombinator.com/", "https://hn.algolia.com/"]);
   });
 
   test("throws when host descriptor is missing", () => {
     const rootDir = createTempWorkspace();
-    expect(() => loadPreviewConfig(rootDir, "missing.example")).toThrow(
+    expect(() => loadPreviewConfig(rootDir, host("missing.example"))).toThrow(
       /Host descriptor not found/,
     );
   });
@@ -259,9 +323,9 @@ tags = []
       "utf8",
     );
 
-    expect(() => loadPreviewConfig(rootDir, "no-preview.example")).toThrow(
-      /does not declare \[preview\] targets/,
-    );
+    expect(() =>
+      loadPreviewConfig(rootDir, host("no-preview.example")),
+    ).toThrow(/does not declare \[preview\] targets/);
   });
 });
 
@@ -421,7 +485,11 @@ label = "two"
 
     await expect(
       runPreview(
-        { command: "preview", host: "example.com", keepProfile: false },
+        {
+          command: "preview",
+          source: { kind: "filter", host: host("example.com") },
+          keepProfile: false,
+        },
         deps,
       ),
     ).rejects.toThrow(/Firefox exited with code 1/);
@@ -448,7 +516,11 @@ label = "two"
 
     await expect(
       runPreview(
-        { command: "preview", host: "example.com", keepProfile: false },
+        {
+          command: "preview",
+          source: { kind: "filter", host: host("example.com") },
+          keepProfile: false,
+        },
         deps,
       ),
     ).rejects.toThrow(/Compiled filter not found/);
@@ -480,9 +552,9 @@ describe("parseCaptureArgs", () => {
       ]),
     ).toEqual({
       command: "capture",
-      host: "news.ycombinator.com",
-      variant: "dark-mode-github-dark",
-      baseRef: "origin/main",
+      host: host("news.ycombinator.com"),
+      variant: variant("dark-mode-github-dark"),
+      baseRef: gitRef("origin/main"),
       ci: true,
       keepProfile: true,
     });
@@ -498,6 +570,9 @@ describe("parseCaptureArgs", () => {
     expect(() => parseCaptureArgs(["capture", "--base-ref"])).toThrow(
       /Usage: capture/,
     );
+    expect(() =>
+      parseCaptureArgs(["capture", "--base-ref", "--inject"]),
+    ).toThrow(/Usage: capture/);
     expect(() => parseCaptureArgs(["capture", "--unknown"])).toThrow(
       /Usage: capture/,
     );
@@ -584,10 +659,10 @@ wait_for = "#main"
       }),
       launchWebDriver: async () => ({
         navigate: async () => {},
-        getCurrentUrl: async () => "https://example.com/",
+        getCurrentUrl: async () => parseWebDriverUrl("https://example.com/"),
         getTitle: async () => "Example",
         getHttpStatus: async () => 200,
-        executeScript: (async () => "Example content") as <T>() => Promise<T>,
+        executeScript: async () => "Example content",
         waitForSelector: async () => {},
         takeScreenshot: async () => new Uint8Array([137, 80, 78, 71]),
         close: async () => {},
@@ -596,17 +671,17 @@ wait_for = "#main"
     };
 
     const report = await runCapture(
-      { command: "capture", baseRef: "main", ci: true, keepProfile: false },
+      parseCaptureArgs(["capture", "--base-ref", "main", "--ci"]),
       deps,
     );
 
     expect(modesSeen).toEqual(["raw", "filtered", "filtered"]);
     expect(report.results).toEqual([
       {
-        host: "example.com",
-        variant: "dark",
-        label: "home",
-        url: "https://example.com/",
+        host: host("example.com"),
+        variant: variant("dark"),
+        label: previewLabel("home"),
+        url: httpsUrl("https://example.com/"),
         status: "captured",
         panels: {
           raw: "example.com/dark/home/raw.png",
@@ -655,7 +730,7 @@ wait_for = "#main"
         throw new CaptureFailureError({
           kind: "UBO_LOAD_ERROR",
           message: "Canary failed",
-          finalUrl: "http://127.0.0.1:1234/canary",
+          finalUrl: parseWebDriverUrl("http://127.0.0.1:1234/canary"),
           httpStatus: 200,
           retryCount: 0,
           phaseTimingsMs: { canaryMs: 10000, navigateMs: 10000 },
@@ -663,14 +738,15 @@ wait_for = "#main"
       },
       launchWebDriver: async () => ({
         navigate: async (url) => {
-          if (currentMode === "filtered" && url.startsWith("https://")) {
+          const href = "href" in url ? url.href : url.text;
+          if (currentMode === "filtered" && href.startsWith("https://")) {
             navigatedInFilteredPass = true;
           }
         },
-        getCurrentUrl: async () => "https://example.com/",
+        getCurrentUrl: async () => parseWebDriverUrl("https://example.com/"),
         getTitle: async () => "Example",
         getHttpStatus: async () => 200,
-        executeScript: (async () => "") as <T>() => Promise<T>,
+        executeScript: async () => "",
         waitForSelector: async () => {},
         takeScreenshot: async () => new Uint8Array([1, 2, 3]),
         close: async () => {},
@@ -779,45 +855,42 @@ include = ["app.example/dark"]
     );
     let userFilters: string | undefined;
     let tabs = 0;
-    await runPreview(
-      { command: "preview", list, keepProfile: false },
-      {
-        rootDir,
-        buildFilters: async (dir) => {
-          await compileWorkspace(
-            {
-              rootDir: dir,
-              outDir: "dist",
-              gitSha: "test-sha",
-              homepageUrl: "https://example.org",
-            },
-            testAdapter,
-          );
-        },
-        ensureToolchain: async () => ({
-          firefoxDir: "/cache/firefox",
-          geckodriverBin: "/cache/geckodriver",
-          uboXpiPath: "/cache/ubo.xpi",
-        }),
-        prepareSession: (options) => {
-          userFilters = options.userFilters;
-          return {
-            tmpDir: "/tmp/s",
-            firefoxBinDir: "/tmp/s/firefox-bin",
-            firefoxBin: "/tmp/s/firefox-bin/firefox",
-            profileDir: "/tmp/s/profile",
-            env: {},
-            keepProfile: false,
-            trackChild: () => {},
-            cleanup: () => {},
-          };
-        },
-        spawnFirefox: (_bin, args) => {
-          tabs = args.filter((arg) => arg.startsWith("http")).length;
-          return { exited: Promise.resolve(0), kill: () => {} };
-        },
+    await runPreview(parsePreviewArgs(["preview", "--list", list]), {
+      rootDir,
+      buildFilters: async (dir) => {
+        await compileWorkspace(
+          {
+            rootDir: dir,
+            outDir: "dist",
+            gitSha: gitSha("a".repeat(40)),
+            homepageUrl: httpsUrl("https://example.org"),
+          },
+          testAdapter,
+        );
       },
-    );
+      ensureToolchain: async () => ({
+        firefoxDir: "/cache/firefox",
+        geckodriverBin: "/cache/geckodriver",
+        uboXpiPath: "/cache/ubo.xpi",
+      }),
+      prepareSession: (options) => {
+        userFilters = options.userFilters;
+        return {
+          tmpDir: "/tmp/s",
+          firefoxBinDir: "/tmp/s/firefox-bin",
+          firefoxBin: "/tmp/s/firefox-bin/firefox",
+          profileDir: "/tmp/s/profile",
+          env: {},
+          keepProfile: false,
+          trackChild: () => {},
+          cleanup: () => {},
+        };
+      },
+      spawnFirefox: (_bin, args) => {
+        tabs = args.filter((arg) => arg.startsWith("http")).length;
+        return { exited: Promise.resolve(0), kill: () => {} };
+      },
+    });
     const served = async (path: string) =>
       (
         await createLocalWebHandler(join(rootDir, "dist"))(
@@ -871,8 +944,8 @@ include = ["app.example/dark"]
           {
             rootDir: dir,
             outDir: "dist",
-            gitSha: "test-sha",
-            homepageUrl: "https://example.org",
+            gitSha: gitSha("a".repeat(40)),
+            homepageUrl: httpsUrl("https://example.org"),
           },
           testAdapter,
         );
@@ -904,8 +977,11 @@ include = ["app.example/dark"]
     await runPreview(
       {
         command: "preview",
-        host: "app.example",
-        variant: "dark",
+        source: {
+          kind: "filter",
+          host: host("app.example"),
+          variant: variant("dark"),
+        },
         keepProfile: false,
       },
       deps,
@@ -941,8 +1017,8 @@ include = ["app.example/dark"]
       {
         rootDir: headRoot,
         outDir: "dist",
-        gitSha: "head",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("b".repeat(40)),
+        homepageUrl: httpsUrl("https://example.org"),
       },
       testAdapter,
     );
@@ -950,8 +1026,8 @@ include = ["app.example/dark"]
       {
         rootDir: baseRoot,
         outDir: "dist",
-        gitSha: "base",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("c".repeat(40)),
+        homepageUrl: httpsUrl("https://example.org"),
       },
       testAdapter,
     );
@@ -996,10 +1072,10 @@ include = ["app.example/dark"]
       }),
       launchWebDriver: async () => ({
         navigate: async () => {},
-        getCurrentUrl: async () => "https://app.example/",
+        getCurrentUrl: async () => parseWebDriverUrl("https://app.example/"),
         getTitle: async () => "App",
         getHttpStatus: async () => 200,
-        executeScript: (async () => "") as <T>() => Promise<T>,
+        executeScript: async () => "",
         waitForSelector: async () => {},
         takeScreenshot: async () => new Uint8Array([1, 2, 3]),
         close: async () => {},

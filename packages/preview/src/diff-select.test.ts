@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FilterParserAdapter } from "@ubdf/builder/compiler";
 import { compileWorkspace } from "@ubdf/builder/compiler";
+import {
+  parseGitRef,
+  parseGitSha,
+  parseHost,
+  parseHttpsUrl,
+  parsePreviewLabel,
+  parseVariantName,
+} from "@ubdf/schema";
 import type { DiffSelectDependencies } from "./diff-select.ts";
 import {
   classifyChangedPaths,
@@ -12,6 +20,42 @@ import {
 } from "./diff-select.ts";
 
 const tempDirs: string[] = [];
+
+function host(text: string) {
+  const parsed = parseHost(text);
+  if (parsed === null) throw new Error(`Invalid test host '${text}'`);
+  return parsed;
+}
+
+function variant(text: string) {
+  const parsed = parseVariantName(text);
+  if (parsed === null) throw new Error(`Invalid test variant '${text}'`);
+  return parsed;
+}
+
+function gitRef(text: string) {
+  const parsed = parseGitRef(text);
+  if (parsed === null) throw new Error(`Invalid test ref '${text}'`);
+  return parsed;
+}
+
+function previewLabel(text: string) {
+  const parsed = parsePreviewLabel(text);
+  if (parsed === null) throw new Error(`Invalid test label '${text}'`);
+  return parsed;
+}
+
+function httpsUrl(text: string) {
+  const parsed = parseHttpsUrl(text);
+  if (parsed === null) throw new Error(`Invalid test URL '${text}'`);
+  return parsed.text;
+}
+
+function gitSha(text: string) {
+  const parsed = parseGitSha(text);
+  if (parsed === null) throw new Error(`Invalid test SHA '${text}'`);
+  return parsed;
+}
 
 function createTempDir(prefix = "ubouf-diff-test-"): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -125,10 +169,12 @@ describe("classifyChangedPaths", () => {
     ]);
 
     expect(result.hasSharedBuildChange).toBe(true);
-    expect(Array.from(result.changedTomlHosts)).toEqual(["ebay.com"]);
+    expect(Array.from(result.changedTomlHosts).map(String)).toEqual([
+      "ebay.com",
+    ]);
     expect(
       Array.from(
-        result.changedUboFilesByHost.get("news.ycombinator.com") ?? [],
+        result.changedUboFilesByHost.get(host("news.ycombinator.com")) ?? [],
       ),
     ).toEqual(["dark.ubo"]);
   });
@@ -161,7 +207,7 @@ describe("selectCapturePlan", () => {
     };
 
     const plan = await selectCapturePlan(
-      { rootDir: headRoot, baseRef: "main", ci: true },
+      { rootDir: headRoot, baseRef: gitRef("main"), ci: true },
       deps,
     );
     expect(plan.targets).toEqual([]);
@@ -224,16 +270,16 @@ describe("selectCapturePlan", () => {
     };
 
     const plan = await selectCapturePlan(
-      { rootDir: headRoot, baseRef: "main", ci: true },
+      { rootDir: headRoot, baseRef: gitRef("main"), ci: true },
       deps,
     );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
-        host: "alpha.example",
-        variant: "dark",
-        label: "home",
-        url: "https://alpha.example/",
+        host: host("alpha.example"),
+        variant: variant("dark"),
+        label: previewLabel("home"),
+        url: httpsUrl("https://alpha.example/"),
         panelsMode: "3-way",
         prFilterPath: join(
           headRoot,
@@ -302,15 +348,15 @@ describe("selectCapturePlan", () => {
     };
 
     const plan = await selectCapturePlan(
-      { rootDir: headRoot, baseRef: "main", ci: true },
+      { rootDir: headRoot, baseRef: gitRef("main"), ci: true },
       deps,
     );
     const byVariant = new Map(plan.targets.map((t) => [t.variant, t]));
-    expect(byVariant.get("brand-new")).toMatchObject({
+    expect(byVariant.get(variant("brand-new"))).toMatchObject({
       kind: "capture",
       panelsMode: "2-way",
     });
-    expect(byVariant.get("existing")).toMatchObject({
+    expect(byVariant.get(variant("existing"))).toMatchObject({
       kind: "capture",
       panelsMode: "3-way",
     });
@@ -364,16 +410,16 @@ describe("selectCapturePlan", () => {
     };
 
     const plan = await selectCapturePlan(
-      { rootDir: headRoot, baseRef: "main", ci: true },
+      { rootDir: headRoot, baseRef: gitRef("main"), ci: true },
       deps,
     );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
-        host: "example.com",
-        variant: "dark",
-        label: "home",
-        url: "https://example.com/v2",
+        host: host("example.com"),
+        variant: variant("dark"),
+        label: previewLabel("home"),
+        url: httpsUrl("https://example.com/v2"),
         waitFor: ".new-selector",
         panelsMode: "3-way",
         prFilterPath: join(headRoot, "dist", "raw", "example.com", "dark.txt"),
@@ -428,16 +474,16 @@ describe("selectCapturePlan", () => {
     };
 
     const plan = await selectCapturePlan(
-      { rootDir: headRoot, baseRef: "main", ci: true },
+      { rootDir: headRoot, baseRef: gitRef("main"), ci: true },
       deps,
     );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
-        host: "example.com",
-        variant: "kept",
-        label: "kept",
-        url: "https://example.com/kept",
+        host: host("example.com"),
+        variant: variant("kept"),
+        label: previewLabel("kept"),
+        url: httpsUrl("https://example.com/kept"),
         panelsMode: "3-way",
         prFilterPath: join(headRoot, "dist", "raw", "example.com", "kept.txt"),
         baseFilterPath: join(
@@ -450,24 +496,24 @@ describe("selectCapturePlan", () => {
       },
       {
         kind: "removed",
-        host: "example.com",
-        variant: "kept",
-        label: "dropped",
-        url: "https://example.com/dropped",
+        host: host("example.com"),
+        variant: variant("kept"),
+        label: previewLabel("dropped"),
+        url: httpsUrl("https://example.com/dropped"),
       },
       {
         kind: "removed",
-        host: "example.com",
-        variant: "legacy",
-        label: "kept",
-        url: "https://example.com/kept",
+        host: host("example.com"),
+        variant: variant("legacy"),
+        label: previewLabel("kept"),
+        url: httpsUrl("https://example.com/kept"),
       },
       {
         kind: "removed",
-        host: "example.com",
-        variant: "legacy",
-        label: "dropped",
-        url: "https://example.com/dropped",
+        host: host("example.com"),
+        variant: variant("legacy"),
+        label: previewLabel("dropped"),
+        url: httpsUrl("https://example.com/dropped"),
       },
     ]);
     plan.cleanup();
@@ -650,8 +696,8 @@ label = "home"
       {
         rootDir: headRoot,
         outDir: "dist",
-        gitSha: "head",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("b".repeat(40)),
+        homepageUrl: httpsUrl("https://example.org"),
       },
       testAdapter,
     );
@@ -659,8 +705,8 @@ label = "home"
       {
         rootDir: baseRoot,
         outDir: "dist",
-        gitSha: "base",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("c".repeat(40)),
+        homepageUrl: httpsUrl("https://example.org"),
       },
       testAdapter,
     );
@@ -676,16 +722,16 @@ label = "home"
     };
 
     const plan = await selectCapturePlan(
-      { rootDir: headRoot, baseRef: "main", ci: true },
+      { rootDir: headRoot, baseRef: gitRef("main"), ci: true },
       deps,
     );
     expect(plan.targets).toEqual([
       {
         kind: "capture",
-        host: "dependent.example",
-        variant: "dark",
-        label: "home",
-        url: "https://dependent.example/",
+        host: host("dependent.example"),
+        variant: variant("dark"),
+        label: previewLabel("home"),
+        url: httpsUrl("https://dependent.example/"),
         panelsMode: "3-way",
         prFilterPath: join(
           headRoot,

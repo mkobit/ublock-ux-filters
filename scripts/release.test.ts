@@ -10,6 +10,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  parseJson,
+  readList,
+  readRecord,
+  readText,
+} from "../packages/schema/src/index.ts";
 
 const rootDir = fileURLToPath(new URL("../", import.meta.url));
 const calverScript = join(rootDir, "scripts/calver.sh");
@@ -19,7 +25,8 @@ const tempDirs: string[] = [];
 
 afterEach(async () => {
   while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
+    const dir = tempDirs.pop();
+    if (dir === undefined) throw new Error("Expected a temporary directory");
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -258,7 +265,7 @@ async function setupRelease() {
         cwd: work,
         args: [staged],
         env: {
-          PATH: `${bin}:${process.env["PATH"] ?? ""}`,
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
           GITHUB_REPOSITORY: REPOSITORY,
           STATE: state,
           BARE: bare,
@@ -266,9 +273,43 @@ async function setupRelease() {
       });
     },
     async releases(): Promise<FakeRelease[]> {
-      const all = JSON.parse(
-        await readFile(join(state, "releases.json"), "utf8"),
-      ) as FakeRelease[];
+      const all = readList(
+        parseJson(await readFile(join(state, "releases.json"), "utf8")),
+        "releases",
+        (value, field): FakeRelease => {
+          const raw = readRecord(value, field);
+          if (typeof raw.id !== "number" || typeof raw.draft !== "boolean") {
+            throw new TypeError(`${field} must be a release`);
+          }
+          const publishedAt = raw.published_at;
+          if (publishedAt !== null && typeof publishedAt !== "string") {
+            throw new TypeError(`${field}.published_at must be text or null`);
+          }
+          return {
+            id: raw.id,
+            draft: raw.draft,
+            tag_name: readText(raw.tag_name, `${field}.tag_name`),
+            target_commitish: readText(
+              raw.target_commitish,
+              `${field}.target_commitish`,
+            ),
+            published_at: publishedAt,
+            body: typeof raw.body === "string" ? raw.body : "",
+            assets: readList(
+              raw.assets,
+              `${field}.assets`,
+              (asset, assetField) => {
+                const fields = readRecord(asset, assetField);
+                return {
+                  name: readText(fields.name, `${assetField}.name`),
+                  state: readText(fields.state, `${assetField}.state`),
+                  digest: readText(fields.digest, `${assetField}.digest`),
+                };
+              },
+            ),
+          };
+        },
+      );
       return all.filter((release) => release.tag_name !== "2026.12.11");
     },
   };

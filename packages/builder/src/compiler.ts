@@ -23,8 +23,10 @@ import type {
   BundleMeta,
   BundleName,
   FilterId,
+  GitSha,
   Host,
   HostMeta,
+  HttpsUrl,
   ManifestBundle,
   ManifestEntry,
   ManifestHost,
@@ -37,20 +39,22 @@ import {
   formatFilterName,
   invalid,
   parseBuildManifest,
+  parseBuildVersion,
   parseBundleMeta,
-  parseFilterId,
-  parseHost,
   parseHostMeta,
   parseSha256,
-  readCount,
-  readText as readField,
-  readMap,
-  readParsed,
-  readRecord,
+  readJson,
   selectFilters,
   serializeBuildManifest,
   stripFragmentHeaders,
 } from "@ubdf/schema";
+import {
+  type CachedVariant,
+  type IncrementalCache,
+  type LockOwner,
+  parseIncrementalCache,
+  parseLockOwner,
+} from "@ubdf/schema/build-state";
 
 export { stripFragmentHeaders };
 
@@ -75,8 +79,8 @@ export interface FilterParserAdapter {
 export interface CompileOptions {
   rootDir: string;
   outDir: string;
-  gitSha: string;
-  homepageUrl: string;
+  gitSha: GitSha | "dev";
+  homepageUrl: HttpsUrl;
   generatedAt?: string;
   incremental?: boolean;
   cacheKey?: string;
@@ -110,18 +114,6 @@ class BuildLockError extends Error {
 }
 
 type FilterEntry = Omit<ManifestEntry, "ruleCount" | "sha256">;
-
-interface CachedVariant {
-  source: Sha256;
-  ruleCount: number;
-}
-
-interface IncrementalCache {
-  version: 1;
-  shared: Sha256;
-  key: string;
-  variants: ReadonlyMap<FilterId, CachedVariant>;
-}
 
 async function status(path: string) {
   try {
@@ -190,37 +182,8 @@ async function cacheFor(
   try {
     await rejectSymlinks(root, path);
     if ((await status(path))?.isSymbolicLink()) return undefined;
-    const raw: unknown = await Bun.file(path).json();
-    const value = readRecord(raw, "cache");
-    if (value.version !== 1) return undefined;
-    return {
-      version: 1,
-      shared: readParsed(
-        value.shared,
-        "shared",
-        parseSha256,
-        "a SHA-256 digest",
-      ),
-      key: readField(value.key, "key"),
-      variants: readMap(
-        value.variants,
-        "variants",
-        (id, field) =>
-          readParsed(id, field, parseFilterId, "a host/variant ID"),
-        (item, field) => {
-          const variant = readRecord(item, field);
-          return {
-            source: readParsed(
-              variant.source,
-              `${field}.source`,
-              parseSha256,
-              "a SHA-256 digest",
-            ),
-            ruleCount: readCount(variant.ruleCount, `${field}.ruleCount`),
-          };
-        },
-      ),
-    };
+    const raw = await readJson(Bun.file(path));
+    return parseIncrementalCache(raw);
   } catch {
     return undefined;
   }
@@ -286,9 +249,7 @@ async function outputEntries(
   destination: string,
 ): Promise<BuildManifest["entries"] | undefined> {
   try {
-    const raw: unknown = await Bun.file(
-      join(destination, "manifest.json"),
-    ).json();
+    const raw = await readJson(Bun.file(join(destination, "manifest.json")));
     return parseBuildManifest(raw).entries;
   } catch {
     return undefined;
@@ -399,7 +360,7 @@ export async function lintHostPackage(
   return fragments.map(({ report }) => report);
 }
 
-async function readHostMetas(root: string, onlyHost?: string) {
+async function readHostMetas(root: string, onlyHost?: Host) {
   const directory = join(root, "filters");
   const hosts: Array<{ hostDir: string; meta: HostMeta }> = [];
   for (const name of await list(root, directory)) {
@@ -482,13 +443,10 @@ async function validateHostPackageFiles(
 export async function lintWorkspace(
   rootDir: string,
   adapter: FilterParserAdapter,
-  onlyHost?: string,
+  onlyHost?: Host,
 ) {
   const root = await realpath(rootDir);
   if (onlyHost !== undefined) {
-    if (parseHost(onlyHost) === null) {
-      throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
-    }
   }
 
   const packages = await readHostMetas(root);
@@ -637,14 +595,24 @@ function selectMembers(
   for (const { host, default_variant: variant } of hosts.values()) {
     if (variant !== undefined) defaults.set(host, filterId(host, variant));
   }
-  const start =
-    bundle.mode === "all-defaults"
-      ? [...defaults.values()]
-      : bundle.mode === "tag"
-        ? [...entries.values()]
-            .filter((entry) => entry.tags.includes(bundle.tag!))
-            .map((entry) => entry.id)
-        : [];
+  let start: FilterId[];
+  switch (bundle.mode) {
+    case "all-defaults":
+      start = [...defaults.values()];
+      break;
+    case "tag":
+      start = [...entries.values()]
+        .filter((entry) => entry.tags.includes(bundle.tag))
+        .map((entry) => entry.id);
+      break;
+    case "explicit":
+      start = [];
+      break;
+    default: {
+      const exhaustive: never = bundle;
+      throw new Error(`Unsupported bundle mode: ${String(exhaustive)}`);
+    }
+  }
   const { ids, unknown } = selectFilters(
     { ids: new Set(entries.keys()), defaults, aliases },
     start,
@@ -708,7 +676,7 @@ async function isBuildOutput(directory: string) {
   if (!(await status(manifestPath))?.isFile()) return false;
   let manifest: unknown;
   try {
-    manifest = await Bun.file(manifestPath).json();
+    manifest = await readJson(Bun.file(manifestPath));
   } catch {
     return false;
   }
@@ -745,12 +713,6 @@ async function isBuildOutput(directory: string) {
   return expected.size === found.size;
 }
 
-interface LockOwner {
-  pid: number;
-  startedAt: string;
-  hostname: string;
-}
-
 function isProcessAlive(pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -770,15 +732,9 @@ async function readLockOwner(
 ): Promise<LockOwner | undefined> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const raw: unknown = await Bun.file(ownerPath).json();
-      const owner = readRecord(raw, "lock owner");
-      const pid = readCount(owner.pid, "pid");
-      if (pid === 0) return undefined;
-      return {
-        pid,
-        startedAt: readField(owner.startedAt, "startedAt"),
-        hostname: readField(owner.hostname, "hostname"),
-      };
+      const raw = await readJson(Bun.file(ownerPath));
+      const owner = parseLockOwner(raw);
+      return owner.pid === 0 ? undefined : owner;
     } catch (error) {
       if (
         error instanceof Error &&
@@ -925,7 +881,7 @@ async function withOutputLock<T>(
 async function validateOutputPath(
   root: string,
   destination: string,
-  host?: string,
+  host?: Host,
 ) {
   if (!childPath(root, destination)) {
     throw new Error(`Output must be inside the workspace: ${destination}`);
@@ -1017,14 +973,11 @@ async function writeArtifacts(
 export async function compileWorkspace(
   options: CompileOptions,
   adapter: FilterParserAdapter,
-  onlyHost?: string,
+  onlyHost?: Host,
   hooks?: CompileHooks,
 ) {
   const root = await realpath(options.rootDir);
   if (onlyHost !== undefined) {
-    if (parseHost(onlyHost) === null) {
-      throw new FilterBuildError("INVALID_META", `Invalid host: ${onlyHost}`);
-    }
   }
   const destination = resolve(root, options.outDir);
   await validateOutputPath(root, destination, onlyHost);
@@ -1099,7 +1052,10 @@ export async function compileWorkspace(
           previousEntries,
         );
         reports.set(id, fragment.report);
-        const entry = entries.get(id)!;
+        const entry = entries.get(id);
+        if (entry === undefined) {
+          throw new FilterBuildError("MISSING_INCLUDE", `Missing entry: ${id}`);
+        }
         compiledEntries.set(id, {
           ...entry,
           ruleCount: fragment.report.ruleCount,
@@ -1114,7 +1070,11 @@ export async function compileWorkspace(
         }
       }
     }
-    assertLint([...relevant].map((id) => reports.get(id)!));
+    const relevantReports = [...relevant].flatMap((id) => {
+      const report = reports.get(id);
+      return report === undefined ? [] : [report];
+    });
+    assertLint(relevantReports);
     const bundles = new Map<BundleName, ManifestBundle>();
     // EasyList uses the same interval. uBlock Origin downloads a list again after this time.
     const expires = "4 days";
@@ -1147,10 +1107,18 @@ export async function compileWorkspace(
         `! Homepage: ${options.homepageUrl}`,
         `! Included: ${ids.join(", ")}`,
       ].join("\n");
-      const content = composeFragments(
-        ids,
-        (id) => files.get(entries.get(id)!.fragmentPath)!,
-      );
+      const content = composeFragments(ids, (id) => {
+        const entry = entries.get(id);
+        const fragment =
+          entry === undefined ? undefined : files.get(entry.fragmentPath);
+        if (fragment === undefined) {
+          throw new FilterBuildError(
+            "MISSING_INCLUDE",
+            `Missing fragment: ${id}`,
+          );
+        }
+        return fragment;
+      });
       files.set(bundlePath, `${header}\n\n${content}`);
       bundles.set(bundle.name, {
         name: bundle.name,
@@ -1159,8 +1127,15 @@ export async function compileWorkspace(
         members,
       });
     }
+    const version = parseBuildVersion(options.gitSha);
+    if (version === null) {
+      throw new FilterBuildError(
+        "INVALID_META",
+        `Invalid build version: ${options.gitSha}`,
+      );
+    }
     const manifest: BuildManifest = {
-      version: options.gitSha,
+      version,
       generatedAt: options.generatedAt ?? new Date().toISOString(),
       expires,
       hosts: new Map<Host, ManifestHost>(
@@ -1201,10 +1176,13 @@ export async function compileWorkspace(
       hooks,
     );
     if (cacheEnabled) {
+      if (shared === undefined || options.cacheKey === undefined) {
+        throw new Error("Incremental cache state is incomplete");
+      }
       await writeCache(root, cachePath, {
         version: 1,
-        shared: shared!,
-        key: options.cacheKey!,
+        shared,
+        key: options.cacheKey,
         variants: cacheVariants,
       });
     }

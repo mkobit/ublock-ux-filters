@@ -218,7 +218,8 @@ async function writeCache(root: string, path: string, value: IncrementalCache) {
 async function sharedFingerprint(root: string) {
   const paths = [
     "bun.lock",
-    "mise.toml",
+    ".mise/config.toml",
+    ".mise/mise.lock",
     "package.json",
     "tsconfig.json",
     "packages/builder/package.json",

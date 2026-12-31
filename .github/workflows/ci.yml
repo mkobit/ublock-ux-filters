@@ -22,6 +22,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5.5.0
+        with:
+          # The action's default cache key omits .mise/mise.lock.
+          cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run lint:code
@@ -65,6 +68,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: jdx/mise-action@v5.5.0
+        with:
+          cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
       - run: bun install --frozen-lockfile
       - uses: actions/cache@v6.1.0
         with:

@@ -11,6 +11,12 @@ coverage/
 /.filter-build-cache/
 /mise.local.toml
 /.mise.local.toml
+/.mise/config.local.toml
+/.mise/config.*.local.toml
+/.mise/mise.local.lock
+/.mise/mise.*.local.lock
+/.mise/locks/mise.local/
+/.mise/locks/mise.*.local/
 
 # Beads / Dolt files (added by bd init)
 .dolt/

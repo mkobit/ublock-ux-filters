@@ -1,9 +1,25 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { filterIdParts } from "@ubdf/schema";
+import type {
+  FilterId,
+  GitRef,
+  Host,
+  HttpsUrl,
+  PreviewLabel,
+  VariantName,
+} from "@ubdf/schema";
+import {
+  filterId,
+  filterIdParts,
+  parseGitRef,
+  parseHost,
+  parsePreviewLabel,
+  parseVariantName,
+} from "@ubdf/schema";
 import { CANARY_RULE, startPreviewGate } from "./canary.ts";
 import type {
   CaptureRunnerDependencies,
+  CaptureTargetKey,
   CaptureTargetSpec,
   PassOutcome,
 } from "./capture.ts";
@@ -26,10 +42,12 @@ import type {
   PlannedCaptureTarget,
 } from "./diff-select.ts";
 import { selectCapturePlan } from "./diff-select.ts";
+import type { ListAddress } from "./filters.ts";
 import {
   loadComposedVariantRules,
   loadFilterTextForCapture,
   loadListRules,
+  parseListAddress,
 } from "./filters.ts";
 import type { TargetResult, VisualReport } from "./report.ts";
 import {
@@ -54,14 +72,13 @@ const DEMO_USAGE =
   "Usage: demo --host <host> [--variant <variant>] [--label <target-label>] [--format png|webp] [--scroll-y <px>] [--hover <selector>] [--max-bytes <n>] [--keep-profile]";
 const CLI_USAGE = `${PREVIEW_USAGE} | ${CAPTURE_USAGE} | ${DEMO_USAGE}`;
 
-export interface PreviewCliArgs {
+export type PreviewCliArgs = {
   command: "preview";
-  host?: string;
-  variant?: string;
-  // A list address, or its last part: `dark-mode?exclude=ebay.com`.
-  list?: string;
+  source:
+    | { kind: "filter"; host: Host; variant?: VariantName }
+    | { kind: "list"; address: ListAddress };
   keepProfile: boolean;
-}
+};
 
 export interface SpawnedBrowserProcess {
   exited: Promise<number>;
@@ -82,11 +99,26 @@ export interface PreviewDependencies {
 
 export interface CaptureCliArgs {
   command: "capture";
-  host?: string;
-  variant?: string;
-  baseRef?: string;
+  host?: Host;
+  variant?: VariantName;
+  baseRef?: GitRef;
   ci: boolean;
   keepProfile: boolean;
+}
+
+export type PreviewCommand = PreviewCliArgs | CaptureCliArgs | DemoCliArgs;
+
+export function parseCliArgs(args: string[]): PreviewCommand {
+  switch (args[0]) {
+    case "preview":
+      return parsePreviewArgs(args);
+    case "capture":
+      return parseCaptureArgs(args);
+    case "demo":
+      return parseDemoArgs(args);
+    default:
+      throw new Error(CLI_USAGE);
+  }
 }
 
 export interface CaptureDependencies
@@ -105,9 +137,9 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
     throw new Error(PREVIEW_USAGE);
   }
 
-  let host: string | undefined;
-  let variant: string | undefined;
-  let list: string | undefined;
+  let host: Host | undefined;
+  let variant: VariantName | undefined;
+  let list: ListAddress | undefined;
   let keepProfile = false;
 
   for (let index = 0; index < rest.length; ) {
@@ -134,17 +166,23 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
         if (host !== undefined) {
           throw new Error(PREVIEW_USAGE);
         }
-        host = value;
+        const parsed = parseHost(value);
+        if (!parsed) throw new Error(PREVIEW_USAGE);
+        host = parsed;
       } else if (token === "--variant") {
         if (variant !== undefined) {
           throw new Error(PREVIEW_USAGE);
         }
-        variant = value;
+        const parsed = parseVariantName(value);
+        if (!parsed) throw new Error(PREVIEW_USAGE);
+        variant = parsed;
       } else {
         if (list !== undefined) {
           throw new Error(PREVIEW_USAGE);
         }
-        list = value;
+        const parsed = parseListAddress(value);
+        if (!parsed) throw new Error(PREVIEW_USAGE);
+        list = parsed;
       }
       index += 2;
       continue;
@@ -160,12 +198,22 @@ export function parsePreviewArgs(args: string[]): PreviewCliArgs {
     throw new Error(PREVIEW_USAGE);
   }
 
+  if (list !== undefined) {
+    return {
+      command: "preview",
+      source: { kind: "list", address: list },
+      keepProfile,
+    };
+  }
+  if (host === undefined) throw new Error(PREVIEW_USAGE);
   return {
     command: "preview",
+    source: {
+      kind: "filter",
+      host,
+      ...(variant !== undefined ? { variant } : {}),
+    },
     keepProfile,
-    ...(host !== undefined ? { host } : {}),
-    ...(list !== undefined ? { list } : {}),
-    ...(variant !== undefined ? { variant } : {}),
   };
 }
 
@@ -175,9 +223,9 @@ export function parseCaptureArgs(args: string[]): CaptureCliArgs {
     throw new Error(CAPTURE_USAGE);
   }
 
-  let host: string | undefined;
-  let variant: string | undefined;
-  let baseRef: string | undefined;
+  let host: Host | undefined;
+  let variant: VariantName | undefined;
+  let baseRef: GitRef | undefined;
   let ci = false;
   let keepProfile = false;
 
@@ -214,17 +262,23 @@ export function parseCaptureArgs(args: string[]): CaptureCliArgs {
         if (host !== undefined) {
           throw new Error(CAPTURE_USAGE);
         }
-        host = value;
+        const parsed = parseHost(value);
+        if (!parsed) throw new Error(CAPTURE_USAGE);
+        host = parsed;
       } else if (token === "--variant") {
         if (variant !== undefined) {
           throw new Error(CAPTURE_USAGE);
         }
-        variant = value;
+        const parsed = parseVariantName(value);
+        if (!parsed) throw new Error(CAPTURE_USAGE);
+        variant = parsed;
       } else {
         if (baseRef !== undefined) {
           throw new Error(CAPTURE_USAGE);
         }
-        baseRef = value;
+        const parsed = parseGitRef(value);
+        if (!parsed) throw new Error(CAPTURE_USAGE);
+        baseRef = parsed;
       }
       index += 2;
       continue;
@@ -264,9 +318,9 @@ export function parseDemoArgs(args: string[]): DemoCliArgs {
     throw new Error(DEMO_USAGE);
   }
 
-  let host: string | undefined;
-  let variant: string | undefined;
-  let label: string | undefined;
+  let host: Host | undefined;
+  let variant: VariantName | undefined;
+  let label: PreviewLabel | undefined;
   let format: DemoFormat | undefined;
   let scrollY: number | undefined;
   let hover: string | undefined;
@@ -303,13 +357,19 @@ export function parseDemoArgs(args: string[]): DemoCliArgs {
       }
       if (token === "--host") {
         if (host !== undefined) throw new Error(DEMO_USAGE);
-        host = value;
+        const parsed = parseHost(value);
+        if (!parsed) throw new Error(DEMO_USAGE);
+        host = parsed;
       } else if (token === "--variant") {
         if (variant !== undefined) throw new Error(DEMO_USAGE);
-        variant = value;
+        const parsed = parseVariantName(value);
+        if (!parsed) throw new Error(DEMO_USAGE);
+        variant = parsed;
       } else if (token === "--label") {
         if (label !== undefined) throw new Error(DEMO_USAGE);
-        label = value;
+        const parsed = parsePreviewLabel(value);
+        if (!parsed) throw new Error(DEMO_USAGE);
+        label = parsed;
       } else if (token === "--format") {
         if (format !== undefined || (value !== "png" && value !== "webp")) {
           throw new Error(DEMO_USAGE);
@@ -367,7 +427,7 @@ function defaultSpawnFirefox(
 
 interface PreviewSelection {
   rules: string;
-  urls: string[];
+  urls: HttpsUrl[];
 }
 
 async function selectPreview(
@@ -376,23 +436,26 @@ async function selectPreview(
   buildFilters: (rootDir: string) => Promise<void>,
 ): Promise<PreviewSelection> {
   const distDir = join(rootDir, "dist");
-  if (args.list !== undefined) {
+  if (args.source.kind === "list") {
     await buildFilters(rootDir);
-    const { rules, ids } = await loadListRules(distDir, args.list);
+    const { rules, ids } = await loadListRules(distDir, args.source.address);
     // One page for each site keeps the number of tabs small.
     const hosts = new Set(ids.map((id) => filterIdParts(id).host));
     const urls = [...hosts].flatMap(
       (host) => firstPreviewUrl(rootDir, host) ?? [],
     );
     if (urls.length === 0) {
-      throw new Error(`No site in '${args.list}' declares [preview] targets`);
+      throw new Error(
+        `No site in '${args.source.address.input}' declares [preview] targets`,
+      );
     }
     return { rules, urls };
   }
-  if (args.host === undefined) {
-    throw new Error(PREVIEW_USAGE);
-  }
-  const config = loadPreviewConfig(rootDir, args.host, args.variant);
+  const config = loadPreviewConfig(
+    rootDir,
+    args.source.host,
+    args.source.variant,
+  );
   await buildFilters(rootDir);
   return {
     rules: loadComposedVariantRules(distDir, config.host, config.variant),
@@ -430,7 +493,7 @@ export async function runPreview(
   try {
     const proc = launchFirefox(
       session.firefoxBin,
-      ["--no-remote", "-profile", session.profileDir, ...gate.urls],
+      ["--no-remote", "-profile", session.profileDir, ...gate.urls.map(String)],
       session.env,
     );
     session.trackChild(proc);
@@ -459,10 +522,10 @@ function toSpec(target: CaptureTarget): CaptureTargetSpec {
 
 function groupByVariant(
   targets: CaptureTarget[],
-): Map<string, CaptureTarget[]> {
-  const grouped = new Map<string, CaptureTarget[]>();
+): Map<FilterId, CaptureTarget[]> {
+  const grouped = new Map<FilterId, CaptureTarget[]>();
   for (const target of targets) {
-    const key = `${target.host}/${target.variant}`;
+    const key = filterId(target.host, target.variant);
     let list = grouped.get(key);
     if (!list) {
       list = [];
@@ -502,9 +565,9 @@ export async function runCapture(
       (target): target is CaptureTarget => target.kind === "capture",
     );
 
-    const rawOutcomes = new Map<string, PassOutcome>();
-    const baseOutcomes = new Map<string, PassOutcome>();
-    const prOutcomes = new Map<string, PassOutcome>();
+    const rawOutcomes = new Map<CaptureTargetKey, PassOutcome>();
+    const baseOutcomes = new Map<CaptureTargetKey, PassOutcome>();
+    const prOutcomes = new Map<CaptureTargetKey, PassOutcome>();
 
     if (captureTargets.length > 0) {
       const toolchain = await getToolchain();
@@ -666,23 +729,18 @@ export async function runCli(
   argv: string[],
   deps: PreviewDependencies & CaptureDependencies & DemoDependencies = {},
 ): Promise<void> {
-  const command = argv[0];
-  if (command === "preview") {
-    const parsed = parsePreviewArgs(argv);
-    await runPreview(parsed, deps);
-    return;
+  const parsed = parseCliArgs(argv);
+  switch (parsed.command) {
+    case "preview":
+      await runPreview(parsed, deps);
+      return;
+    case "capture":
+      await runCapture(parsed, deps);
+      return;
+    case "demo":
+      await runDemo(parsed, deps);
+      return;
   }
-  if (command === "capture") {
-    const parsed = parseCaptureArgs(argv);
-    await runCapture(parsed, deps);
-    return;
-  }
-  if (command === "demo") {
-    const parsed = parseDemoArgs(argv);
-    await runDemo(parsed, deps);
-    return;
-  }
-  throw new Error(CLI_USAGE);
 }
 
 if (import.meta.main) {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseHostMeta } from "@ubdf/schema";
+import { parseHost, parseHostMeta, parseVariantName } from "@ubdf/schema";
 import {
   compiledFilterPath,
   getTransitiveVariantIds,
@@ -12,6 +12,18 @@ import {
 } from "./filters.ts";
 
 const tempDirs: string[] = [];
+
+function host(text: string) {
+  const parsed = parseHost(text);
+  if (parsed === null) throw new Error(`Invalid test host '${text}'`);
+  return parsed;
+}
+
+function variant(text: string) {
+  const parsed = parseVariantName(text);
+  if (parsed === null) throw new Error(`Invalid test variant '${text}'`);
+  return parsed;
+}
 
 function makeTempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "ubouf-preview-filters-"));
@@ -50,7 +62,7 @@ async function writeManifestFixture(root: string): Promise<string> {
         resolvedIncludes: [],
         fragmentPath: "raw/base.example/core.txt",
         ruleCount: 1,
-        sha256: "aaa",
+        sha256: "a".repeat(64),
       },
       "app.example/dark": {
         id: "app.example/dark",
@@ -61,7 +73,7 @@ async function writeManifestFixture(root: string): Promise<string> {
         resolvedIncludes: ["base.example/core"],
         fragmentPath: "raw/app.example/dark.txt",
         ruleCount: 1,
-        sha256: "bbb",
+        sha256: "b".repeat(64),
       },
     },
   };
@@ -83,9 +95,9 @@ async function writeManifestFixture(root: string): Promise<string> {
 
 describe("compiledFilterPath", () => {
   test("returns raw fragment path under distDir", () => {
-    expect(compiledFilterPath("/tmp/dist", "example.com", "clean")).toBe(
-      join("/tmp/dist", "raw", "example.com", "clean.txt"),
-    );
+    expect(
+      compiledFilterPath("/tmp/dist", host("example.com"), variant("clean")),
+    ).toBe(join("/tmp/dist", "raw", "example.com", "clean.txt"));
   });
 });
 
@@ -94,11 +106,19 @@ describe("loadComposedVariantRules and tryLoadComposedVariantRules", () => {
     const root = makeTempDir();
     const distDir = await writeManifestFixture(root);
 
-    const rules = loadComposedVariantRules(distDir, "app.example", "dark");
-    expect(rules).toBe("base.example##.ad\napp.example##.dark\n");
-    expect(tryLoadComposedVariantRules(distDir, "app.example", "dark")).toBe(
-      rules,
+    const rules = loadComposedVariantRules(
+      distDir,
+      host("app.example"),
+      variant("dark"),
     );
+    expect(rules).toBe("base.example##.ad\napp.example##.dark\n");
+    expect(
+      tryLoadComposedVariantRules(
+        distDir,
+        host("app.example"),
+        variant("dark"),
+      ),
+    ).toBe(rules);
   });
 
   test("falls back to reading raw fragment when manifest.json is absent", async () => {
@@ -109,9 +129,9 @@ describe("loadComposedVariantRules and tryLoadComposedVariantRules", () => {
       "app.example##.raw-only\n",
     );
 
-    expect(loadComposedVariantRules(distDir, "app.example", "dark")).toBe(
-      "app.example##.raw-only\n",
-    );
+    expect(
+      loadComposedVariantRules(distDir, host("app.example"), variant("dark")),
+    ).toBe("app.example##.raw-only\n");
   });
 
   test("returns undefined or throws when entry or fragment is missing", async () => {
@@ -119,18 +139,30 @@ describe("loadComposedVariantRules and tryLoadComposedVariantRules", () => {
     const distDir = await writeManifestFixture(root);
 
     expect(
-      tryLoadComposedVariantRules(distDir, "app.example", "missing"),
+      tryLoadComposedVariantRules(
+        distDir,
+        host("app.example"),
+        variant("missing"),
+      ),
     ).toBeUndefined();
     expect(() =>
-      loadComposedVariantRules(distDir, "app.example", "missing"),
+      loadComposedVariantRules(
+        distDir,
+        host("app.example"),
+        variant("missing"),
+      ),
     ).toThrow(/Compiled filter not found/);
 
     rmSync(join(distDir, "raw/base.example/core.txt"));
     expect(
-      tryLoadComposedVariantRules(distDir, "app.example", "dark"),
+      tryLoadComposedVariantRules(
+        distDir,
+        host("app.example"),
+        variant("dark"),
+      ),
     ).toBeUndefined();
     expect(() =>
-      loadComposedVariantRules(distDir, "app.example", "dark"),
+      loadComposedVariantRules(distDir, host("app.example"), variant("dark")),
     ).toThrow(/Compiled filter not found/);
   });
 });
@@ -141,14 +173,22 @@ describe("loadFilterTextForCapture", () => {
     const distDir = await writeManifestFixture(root);
     const filterPath = join(distDir, "raw/app.example/dark.txt");
 
-    expect(loadFilterTextForCapture(filterPath, "app.example", "dark")).toBe(
-      "base.example##.ad\napp.example##.dark\n",
-    );
+    expect(
+      loadFilterTextForCapture(
+        filterPath,
+        host("app.example"),
+        variant("dark"),
+      ),
+    ).toBe("base.example##.ad\napp.example##.dark\n");
 
     rmSync(join(distDir, "manifest.json"));
-    expect(loadFilterTextForCapture(filterPath, "app.example", "dark")).toBe(
-      "! Title: app\napp.example##.dark\n",
-    );
+    expect(
+      loadFilterTextForCapture(
+        filterPath,
+        host("app.example"),
+        variant("dark"),
+      ),
+    ).toBe("! Title: app\napp.example##.dark\n");
   });
 });
 
@@ -158,7 +198,12 @@ describe("getTransitiveVariantIds", () => {
     const distDir = await writeManifestFixture(root);
 
     expect<string[]>(
-      getTransitiveVariantIds(distDir, "app.example", "dark", () => undefined),
+      getTransitiveVariantIds(
+        distDir,
+        host("app.example"),
+        variant("dark"),
+        () => undefined,
+      ),
     ).toEqual(["base.example/core", "app.example/dark"]);
   });
 
@@ -195,8 +240,8 @@ describe("getTransitiveVariantIds", () => {
 
     const ids = getTransitiveVariantIds(
       join(root, "no-dist"),
-      "one.example",
-      "a",
+      host("one.example"),
+      variant("a"),
       (hostName) =>
         metas[hostName] === undefined
           ? undefined

@@ -10,8 +10,7 @@ import {
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { FilterId } from "@ubdf/schema";
-import { parseFilterId } from "@ubdf/schema";
+import { parseBuildManifest, parseJson } from "@ubdf/schema";
 import { orderEntries } from "./compiler.ts";
 
 const rootDir = fileURLToPath(new URL("../../../", import.meta.url));
@@ -20,92 +19,8 @@ const artifactsDir = join(rootDir, ".artifacts");
 const releaseRoot = join(artifactsDir, "release");
 const homepageUrl = "https://github.com/mkobit/ublock-ux-filters";
 
-interface ManifestEntry {
-  fragmentPath: string;
-  resolvedIncludes: FilterId[];
-}
-
-interface ManifestBundle {
-  name: string;
-  path: string;
-  members: FilterId[];
-}
-
-interface ReleaseManifest {
-  version: string;
-  expires: string;
-  bundles: Record<string, ManifestBundle>;
-  entries: Map<FilterId, ManifestEntry>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function fail(message: string): never {
   throw new Error(message);
-}
-
-function parseManifest(raw: unknown): ReleaseManifest {
-  if (
-    !isRecord(raw) ||
-    typeof raw.version !== "string" ||
-    !/^[a-z0-9][a-z0-9.-]*$/.test(raw.version) ||
-    typeof raw.expires !== "string" ||
-    !isRecord(raw.bundles) ||
-    !isRecord(raw.entries)
-  ) {
-    return fail("dist/manifest.json has an invalid release structure");
-  }
-
-  const entries = new Map<FilterId, ManifestEntry>();
-  for (const [key, entryValue] of Object.entries(raw.entries)) {
-    const id = parseFilterId(key);
-    if (
-      id === null ||
-      !isRecord(entryValue) ||
-      typeof entryValue.fragmentPath !== "string" ||
-      !/^raw\/[a-z0-9][a-z0-9.-]*\/[a-z0-9-]+\.txt$/.test(
-        entryValue.fragmentPath,
-      ) ||
-      !Array.isArray(entryValue.resolvedIncludes)
-    ) {
-      return fail(`dist/manifest.json has an invalid entry: ${key}`);
-    }
-    entries.set(id, {
-      fragmentPath: entryValue.fragmentPath,
-      resolvedIncludes: entryValue.resolvedIncludes.map(
-        (item: unknown) =>
-          (typeof item === "string" ? parseFilterId(item) : null) ??
-          fail(`dist/manifest.json has an invalid entry: ${key}`),
-      ),
-    });
-  }
-
-  const bundles: Record<string, ManifestBundle> = {};
-  for (const [name, value] of Object.entries(raw.bundles)) {
-    if (
-      !/^[a-z0-9-]+$/.test(name) ||
-      !isRecord(value) ||
-      value.name !== name ||
-      value.path !== `bundles/${name}.txt` ||
-      !Array.isArray(value.members)
-    ) {
-      return fail(`dist/manifest.json has an invalid bundle: ${name}`);
-    }
-    bundles[name] = {
-      name,
-      path: value.path,
-      members: value.members.map((item: unknown) => {
-        const id = typeof item === "string" ? parseFilterId(item) : null;
-        return id !== null && entries.has(id)
-          ? id
-          : fail(`dist/manifest.json has an invalid bundle: ${name}`);
-      }),
-    };
-  }
-
-  return { version: raw.version, expires: raw.expires, bundles, entries };
 }
 
 async function readDistFile(path: string) {
@@ -133,31 +48,33 @@ async function stageRelease() {
   const manifestBytes = await readDistFile("manifest.json");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(manifestBytes.toString("utf8"));
+    parsed = parseJson(manifestBytes.toString("utf8"));
   } catch {
     return fail("dist/manifest.json is not valid JSON");
   }
-  const manifest = parseManifest(parsed);
+  const manifest = parseBuildManifest(parsed);
   const paths = new Set<string>(["manifest.json"]);
   for (const entry of manifest.entries.values()) paths.add(entry.fragmentPath);
-  for (const bundle of Object.values(manifest.bundles)) paths.add(bundle.path);
+  for (const bundle of manifest.bundles.values()) paths.add(bundle.path);
 
   const files = new Map<string, Buffer>([["manifest.json", manifestBytes]]);
   for (const path of [...paths].sort()) {
     if (path !== "manifest.json") files.set(path, await readDistFile(path));
   }
 
-  for (const [name, bundle] of Object.entries(manifest.bundles)) {
-    const content = files.get(bundle.path)!.toString("utf8");
+  for (const [name, bundle] of manifest.bundles) {
+    const bytes = files.get(bundle.path);
+    if (bytes === undefined)
+      return fail(`Missing release file: dist/${bundle.path}`);
+    const content = bytes.toString("utf8");
     const included = orderEntries(bundle.members, manifest.entries).join(", ");
-    const expectedHeader =
-      [
-        `! Title: ${name}`,
-        `! Expires: ${manifest.expires}`,
-        `! Version: ${manifest.version}`,
-        `! Homepage: ${homepageUrl}`,
-        `! Included: ${included}`,
-      ].join("\n") + "\n\n";
+    const expectedHeader = `${[
+      `! Title: ${name}`,
+      `! Expires: ${manifest.expires}`,
+      `! Version: ${manifest.version}`,
+      `! Homepage: ${homepageUrl}`,
+      `! Included: ${included}`,
+    ].join("\n")}\n\n`;
     if (!content.startsWith(expectedHeader)) {
       return fail(
         `dist/${bundle.path} has a header that does not match its manifest`,

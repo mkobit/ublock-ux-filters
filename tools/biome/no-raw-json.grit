@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript)
+
+or {
+  `JSON.parse` as $parse_member,
+  `JSON?.parse` as $optional_parse_member,
+  `JSON["parse"]` as $bracket_parse_member,
+  `JSON?.["parse"]` as $optional_bracket_parse_member,
+  `$value.json($args)` as $json_call,
+  `$value?.json($args)` as $optional_json_call,
+  `$value["json"]($args)` as $bracket_json_call
+} as $call where {
+  register_diagnostic(span=$call, message="Parse JSON data in a named parser module before use.")
+}

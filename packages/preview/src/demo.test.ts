@@ -13,6 +13,7 @@ import { parseDemoArgs, runCli } from "./cli.ts";
 import type { DemoDependencies, DemoDriver } from "./demo.ts";
 import { DEFAULT_DEMO_MAX_BYTES, runDemo } from "./demo.ts";
 import type { BrowserSession } from "./session.ts";
+import { parseWebDriverUrl } from "./webdriver.ts";
 
 const tempDirs: string[] = [];
 
@@ -91,7 +92,9 @@ function createFakeSession(): BrowserSession & { cleanedUp: boolean } {
 
 describe("parseDemoArgs", () => {
   test("parses required --host with defaults", () => {
-    expect(parseDemoArgs(["demo", "--host", "news.ycombinator.com"])).toEqual({
+    expect<unknown>(
+      parseDemoArgs(["demo", "--host", "news.ycombinator.com"]),
+    ).toEqual({
       command: "demo",
       host: "news.ycombinator.com",
       format: "png",
@@ -102,7 +105,7 @@ describe("parseDemoArgs", () => {
   });
 
   test("parses all optional demo flags", () => {
-    expect(
+    expect<unknown>(
       parseDemoArgs([
         "demo",
         "--host",
@@ -185,17 +188,18 @@ describe("runDemo", () => {
       navigate: async (url) => {
         events.push(`navigate:${url}`);
       },
-      getCurrentUrl: async () => "https://news.ycombinator.com/",
+      getCurrentUrl: async () =>
+        parseWebDriverUrl("https://news.ycombinator.com/"),
       getTitle: async () => "Hacker News",
       getHttpStatus: async () => 200,
-      executeScript: async <T>(
+      executeScript: async (
         script: string,
         args: unknown[] = [],
-      ): Promise<T> => {
+      ): Promise<unknown> => {
         if (script.includes("window.scrollTo")) {
           events.push(`scroll:${String(args[0])}`);
         }
-        return "" as T;
+        return "";
       },
       waitForSelector: async (selector) => {
         events.push(`wait:${selector}`);
@@ -248,7 +252,7 @@ describe("runDemo", () => {
       "assets",
       "dark-mode-github-dark-hn-frontpage.png",
     );
-    expect(result).toEqual({
+    expect<unknown>(result).toEqual({
       host: "news.ycombinator.com",
       variant: "dark-mode-github-dark",
       label: "hn-frontpage",
@@ -307,10 +311,10 @@ describe("runDemo", () => {
 
     const fakeDriver: DemoDriver = {
       navigate: async () => {},
-      getCurrentUrl: async () => "https://hn.algolia.com/",
+      getCurrentUrl: async () => parseWebDriverUrl("https://hn.algolia.com/"),
       getTitle: async () => "HN Search",
       getHttpStatus: async () => 200,
-      executeScript: async <T>() => "" as T,
+      executeScript: async () => "",
       waitForSelector: async () => {},
       hoverSelector: async () => {},
       takeScreenshot: async () => {
@@ -377,10 +381,11 @@ describe("runDemo", () => {
 
     const fakeDriver: DemoDriver = {
       navigate: async () => {},
-      getCurrentUrl: async () => "https://news.ycombinator.com/",
+      getCurrentUrl: async () =>
+        parseWebDriverUrl("https://news.ycombinator.com/"),
       getTitle: async () => "Hacker News",
       getHttpStatus: async () => 200,
-      executeScript: async <T>() => "" as T,
+      executeScript: async () => "",
       waitForSelector: async () => {},
       hoverSelector: async () => {},
       takeScreenshot: async () => new Uint8Array(64),

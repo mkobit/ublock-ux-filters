@@ -1,43 +1,52 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { CompiledEntry, CompiledManifest } from "@ubdf/builder/compiler";
 import { composeFragments, orderEntries } from "@ubdf/builder/compiler";
-import type { FilterId, HostMeta } from "@ubdf/schema";
+import type {
+  BuildManifest,
+  FilterId,
+  Host,
+  HostMeta,
+  VariantName,
+} from "@ubdf/schema";
 import {
   filterId,
   filterIdParts,
+  parseBuildManifest,
   parseFilterId,
-  parseHost,
-  parseVariantName,
+  parseJson,
 } from "@ubdf/schema";
 import { createLocalWebHandler } from "../../web/src/index.ts";
 
+export interface ListAddress {
+  readonly input: string;
+  readonly endpoint: URL;
+}
+
+export function parseListAddress(text: string): ListAddress | null {
+  if (text.length === 0) return null;
+  const list = text.slice(text.lastIndexOf("/bundles/") + 1);
+  const endpoint = new URL(
+    list.startsWith("bundles/") ? list : `bundles/${list}`,
+    "http://localhost/",
+  );
+  return { input: text, endpoint };
+}
+
 export function compiledFilterPath(
   distDir: string,
-  host: string,
-  variant: string,
+  host: Host,
+  variant: VariantName,
 ): string {
   return join(distDir, "raw", host, `${variant}.txt`);
 }
 
-function readCompiledManifest(distDir: string): CompiledManifest | undefined {
+function readCompiledManifest(distDir: string): BuildManifest | undefined {
   const manifestPath = join(distDir, "manifest.json");
   if (!existsSync(manifestPath)) {
     return undefined;
   }
-  return JSON.parse(readFileSync(manifestPath, "utf8")) as CompiledManifest;
-}
-
-function buildEntriesMap(
-  manifest: CompiledManifest,
-): Map<FilterId, CompiledEntry> {
-  const entries = new Map<FilterId, CompiledEntry>();
-  for (const entry of Object.values(manifest.entries)) {
-    if (entry !== undefined) {
-      entries.set(entry.id, entry);
-    }
-  }
-  return entries;
+  const raw = parseJson(readFileSync(manifestPath, "utf8"));
+  return parseBuildManifest(raw);
 }
 
 type ComposeResult =
@@ -46,18 +55,13 @@ type ComposeResult =
 
 function tryComposeFromDist(
   distDir: string,
-  host: string,
-  variant: string,
+  host: Host,
+  variant: VariantName,
 ): ComposeResult {
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
-    const entries = buildEntriesMap(manifest);
-    const parsedHost = parseHost(host);
-    const parsedVariant = parseVariantName(variant);
-    if (parsedHost === null || parsedVariant === null) {
-      throw new Error(`Invalid filter: ${host}/${variant}`);
-    }
-    const id = filterId(parsedHost, parsedVariant);
+    const { entries } = manifest;
+    const id = filterId(host, variant);
     if (!entries.has(id)) {
       return {
         ok: false,
@@ -82,10 +86,13 @@ function tryComposeFromDist(
     }
     return {
       ok: true,
-      content: composeFragments(
-        orderedIds,
-        (resolvedId) => fragments.get(resolvedId)!,
-      ),
+      content: composeFragments(orderedIds, (resolvedId) => {
+        const content = fragments.get(resolvedId);
+        if (content === undefined) {
+          throw new Error(`Missing composed fragment for '${resolvedId}'`);
+        }
+        return content;
+      }),
     };
   }
 
@@ -101,8 +108,8 @@ function tryComposeFromDist(
  */
 export function loadComposedVariantRules(
   distDir: string,
-  host: string,
-  variant: string,
+  host: Host,
+  variant: VariantName,
 ): string {
   const result = tryComposeFromDist(distDir, host, variant);
   if (!result.ok) {
@@ -119,17 +126,14 @@ export function loadComposedVariantRules(
  */
 export async function loadListRules(
   distDir: string,
-  address: string,
+  address: ListAddress,
 ): Promise<{ rules: string; ids: FilterId[] }> {
-  const list = address.slice(address.lastIndexOf("/bundles/") + 1);
-  const url = new URL(
-    list.startsWith("bundles/") ? list : `bundles/${list}`,
-    "http://localhost/",
+  const response = await createLocalWebHandler(distDir)(
+    new Request(address.endpoint),
   );
-  const response = await createLocalWebHandler(distDir)(new Request(url));
   const rules = await response.text();
   if (!response.ok) {
-    throw new Error(`Cannot load the list '${address}': ${rules.trim()}`);
+    throw new Error(`Cannot load the list '${address.input}': ${rules.trim()}`);
   }
   const included = rules.match(/^! Included: (.+)$/m)?.[1] ?? "";
   return {
@@ -143,8 +147,8 @@ export async function loadListRules(
  */
 export function tryLoadComposedVariantRules(
   distDir: string,
-  host: string,
-  variant: string,
+  host: Host,
+  variant: VariantName,
 ): string | undefined {
   const result = tryComposeFromDist(distDir, host, variant);
   return result.ok ? result.content : undefined;
@@ -155,8 +159,8 @@ export function tryLoadComposedVariantRules(
  */
 export function loadFilterTextForCapture(
   filterPath: string,
-  host: string,
-  variant: string,
+  host: Host,
+  variant: VariantName,
 ): string {
   const distDir = resolve(filterPath, "../../..");
   if (existsSync(join(distDir, "manifest.json"))) {
@@ -170,19 +174,14 @@ export function loadFilterTextForCapture(
  */
 export function getTransitiveVariantIds(
   distDir: string,
-  host: string,
-  variant: string,
-  loadHostMeta: (hostName: string) => HostMeta | undefined,
+  host: Host,
+  variant: VariantName,
+  loadHostMeta: (hostName: Host) => HostMeta | undefined,
 ): FilterId[] {
-  const parsedHost = parseHost(host);
-  const parsedVariant = parseVariantName(variant);
-  if (parsedHost === null || parsedVariant === null) {
-    throw new Error(`Invalid filter: ${host}/${variant}`);
-  }
-  const id = filterId(parsedHost, parsedVariant);
+  const id = filterId(host, variant);
   const manifest = readCompiledManifest(distDir);
   if (manifest !== undefined) {
-    const entries = buildEntriesMap(manifest);
+    const { entries } = manifest;
     if (entries.has(id)) {
       return orderEntries([id], entries);
     }

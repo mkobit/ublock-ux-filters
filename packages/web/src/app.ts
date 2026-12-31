@@ -1,55 +1,88 @@
 /// <reference lib="dom" />
-import { EMPTY_BUNDLE } from "../../schema/src/index.ts";
-import type { LoadedSelection, PageCatalog } from "./address.ts";
+
+import type {
+  BundleSelection,
+  FilterId,
+  Tag,
+} from "../../schema/src/domain.ts";
+import {
+  EMPTY_BUNDLE,
+  parseBaseUrl,
+  parseBundleSelection,
+  parseFilterId,
+  parseTag,
+} from "../../schema/src/domain.ts";
+import { parseJson } from "../../schema/src/readers.ts";
+import type { LoadedSelection } from "./address.ts";
 import {
   buildAddress,
   loadSelection,
   namesFor,
   parseAddress,
+  parsePageCatalog,
   toQuery,
 } from "./address.ts";
 
-function byId<T extends HTMLElement>(id: string): T {
+function byId<T extends HTMLElement>(id: string, type: { new (): T }): T {
   const element = document.getElementById(id);
-  if (!element) throw new Error(`Missing element #${id}`);
-  return element as T;
+  if (!(element instanceof type)) throw new Error(`Missing element #${id}`);
+  return element;
 }
 
-const catalog = JSON.parse(
-  byId("catalog-data").textContent ?? "",
-) as PageCatalog;
-const baseUrl = document.documentElement.dataset.baseUrl || location.href;
+const rawCatalog = parseJson(
+  byId("catalog-data", window.HTMLElement).textContent ?? "",
+);
+const catalog = parsePageCatalog(rawCatalog);
+function readBaseUrl() {
+  const parsed = parseBaseUrl(
+    document.documentElement.dataset.baseUrl || location.href,
+  );
+  if (parsed === null) throw new Error("Invalid catalog base URL");
+  return parsed;
+}
+const baseUrl = readBaseUrl();
 
-const search = byId<HTMLInputElement>("catalog-search");
-const visibleCount = byId("catalog-count");
-const selectedCount = byId("selected-count");
-const futureNote = byId("future-note");
-const address = byId<HTMLInputElement>("list-address");
-const copyButton = byId<HTMLButtonElement>("copy-address");
-const copyStatus = byId("copy-status");
-const loadForm = byId<HTMLFormElement>("load-form");
-const loadInput = byId<HTMLInputElement>("load-address");
-const loadStatus = byId("load-status");
+const search = byId("catalog-search", window.HTMLInputElement);
+const visibleCount = byId("catalog-count", window.HTMLElement);
+const selectedCount = byId("selected-count", window.HTMLElement);
+const futureNote = byId("future-note", window.HTMLElement);
+const address = byId("list-address", window.HTMLInputElement);
+const copyButton = byId("copy-address", window.HTMLButtonElement);
+const copyStatus = byId("copy-status", window.HTMLElement);
+const loadForm = byId("load-form", window.HTMLFormElement);
+const loadInput = byId("load-address", window.HTMLInputElement);
+const loadStatus = byId("load-status", window.HTMLElement);
 
 const cards = [...document.querySelectorAll<HTMLElement>(".variant-card")];
 const ticks = [
   ...document.querySelectorAll<HTMLInputElement>('input[name="filter"]'),
-];
+].flatMap((input): Array<{ input: HTMLInputElement; id: FilterId }> => {
+  const id = parseFilterId(input.value);
+  return id === null ? [] : [{ input, id }];
+});
 const starts = [
   ...document.querySelectorAll<HTMLInputElement>('input[name="bundle"]'),
-];
+].flatMap(
+  (input): Array<{ input: HTMLInputElement; bundle: BundleSelection }> => {
+    const bundle = parseBundleSelection(input.value);
+    return bundle === null ? [] : [{ input, bundle }];
+  },
+);
 const tagButtons = [
   ...document.querySelectorAll<HTMLButtonElement>(".tag-filter"),
-];
+].flatMap((button): Array<{ button: HTMLButtonElement; tag: Tag | null }> => {
+  const tagText = button.dataset.tag ?? "";
+  return [{ button, tag: tagText === "" ? null : parseTag(tagText) }];
+});
 
 const startingBundle =
-  starts.find((input) => input.defaultChecked)?.value ?? EMPTY_BUNDLE;
-let activeTag = "";
+  starts.find(({ input }) => input.defaultChecked)?.bundle ?? EMPTY_BUNDLE;
+let activeTag: Tag | null = null;
 
 const currentBundle = () =>
-  starts.find((input) => input.checked)?.value ?? EMPTY_BUNDLE;
+  starts.find(({ input }) => input.checked)?.bundle ?? EMPTY_BUNDLE;
 const currentIds = () =>
-  ticks.filter((input) => input.checked).map((input) => input.value);
+  ticks.filter(({ input }) => input.checked).map(({ id }) => id);
 
 function showSelection() {
   const bundle = currentBundle();
@@ -75,29 +108,29 @@ function showMatches() {
     const tags = (card.dataset.tags ?? "").split(",");
     card.hidden = !(
       (card.dataset.search ?? "").includes(query) &&
-      (activeTag === "" || tags.includes(activeTag))
+      (activeTag === null || tags.includes(activeTag))
     );
   }
   const visible = cards.filter((card) => !card.hidden).length;
   visibleCount.textContent = `Showing ${visible} of ${cards.length} filters`;
 }
 
-function setTag(tag: string) {
-  activeTag = tagButtons.some((button) => button.dataset.tag === tag)
+function setTag(tagText: string) {
+  const tag =
+    tagButtons.find(({ button }) => button.dataset.tag === tagText)?.tag ??
+    null;
+  activeTag = tagButtons.some(({ tag: buttonTag }) => buttonTag === tag)
     ? tag
-    : "";
-  for (const button of tagButtons) {
-    button.setAttribute(
-      "aria-pressed",
-      String(button.dataset.tag === activeTag),
-    );
+    : null;
+  for (const { button, tag: buttonTag } of tagButtons) {
+    button.setAttribute("aria-pressed", String(buttonTag === activeTag));
   }
 }
 
 function applySelection(selection: Pick<LoadedSelection, "bundle" | "ids">) {
-  const ids = new Set(selection.ids);
-  for (const input of starts) input.checked = input.value === selection.bundle;
-  for (const input of ticks) input.checked = ids.has(input.value);
+  for (const { input, bundle } of starts)
+    input.checked = bundle === selection.bundle;
+  for (const { input, id } of ticks) input.checked = selection.ids.includes(id);
   showSelection();
 }
 
@@ -106,7 +139,7 @@ function savePageState() {
   if (location.protocol === "file:") return;
   const params = new URLSearchParams();
   if (search.value.trim()) params.set("q", search.value.trim());
-  if (activeTag) params.set("tag", activeTag);
+  if (activeTag !== null) params.set("tag", activeTag);
   const bundle = currentBundle();
   if (bundle !== startingBundle) params.set("bundle", bundle);
   const query = [
@@ -127,10 +160,17 @@ function restorePageState() {
   search.value = params.get("q") ?? "";
   setTag(params.get("tag") ?? "");
   showMatches();
+  const requestedText = params.get("bundle") ?? startingBundle;
+  const requested = parseBundleSelection(requestedText);
+  const loaded =
+    requested === null ? undefined : loadSelection(catalog, requested, params);
   applySelection(
-    loadSelection(catalog, params.get("bundle") ?? startingBundle, params) ?? {
+    loaded ?? {
       bundle: startingBundle,
-      ids: catalog.bundles[startingBundle] ?? [],
+      ids:
+        startingBundle === EMPTY_BUNDLE
+          ? []
+          : [...(catalog.bundles.get(startingBundle) ?? [])],
     },
   );
 }
@@ -139,23 +179,26 @@ search.addEventListener("input", () => {
   showMatches();
   savePageState();
 });
-for (const button of tagButtons) {
+for (const { button } of tagButtons) {
   button.addEventListener("click", () => {
     setTag(button.dataset.tag ?? "");
     showMatches();
     savePageState();
   });
 }
-for (const input of starts) {
+for (const { input } of starts) {
   input.addEventListener("change", () => {
+    const bundle = starts.find((item) => item.input === input)?.bundle ?? null;
+    if (bundle === null) return;
     applySelection({
-      bundle: input.value,
-      ids: catalog.bundles[input.value] ?? [],
+      bundle,
+      ids:
+        bundle === EMPTY_BUNDLE ? [] : [...(catalog.bundles.get(bundle) ?? [])],
     });
     savePageState();
   });
 }
-for (const input of ticks) {
+for (const { input } of ticks) {
   input.addEventListener("change", () => {
     showSelection();
     savePageState();

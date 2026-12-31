@@ -89,7 +89,8 @@ export function cloneDirectoryWithHardlinks(
     try {
       linkFn(srcPath, destPath);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
+      const code =
+        error instanceof Error && "code" in error ? error.code : undefined;
       if (code === "EXDEV") {
         copyFileSync(srcPath, destPath);
         chmodSync(destPath, stat.mode & 0o777);

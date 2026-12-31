@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLocalWebHandler, runCli } from "./index.ts";
-import type { BuildManifest } from "./render.ts";
 
 const tempDirs: string[] = [];
 
@@ -26,7 +25,7 @@ async function writeFixture(
   const rulesText =
     options?.rulesText ?? "! Title: Example\nexample.com##.banner\n";
 
-  const manifest: BuildManifest = {
+  const manifest = {
     version: "abc1234",
     generatedAt: "2026-01-01T00:00:00.000Z",
     expires: "1 day",
@@ -56,7 +55,7 @@ async function writeFixture(
         resolvedIncludes: [],
         fragmentPath: "raw/example.com/clean.txt",
         ruleCount: 1,
-        sha256: "deadbeef",
+        sha256: "d".repeat(64),
       },
     },
   };
@@ -89,7 +88,8 @@ async function writeFixture(
 
 afterEach(async () => {
   while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
+    const dir = tempDirs.pop();
+    if (dir === undefined) throw new Error("Missing temporary directory");
     await rm(dir, { recursive: true, force: true });
   }
 });

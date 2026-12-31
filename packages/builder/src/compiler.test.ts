@@ -3,6 +3,14 @@ import { lstat, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  parseBuildManifest,
+  parseGitSha,
+  parseHost,
+  parseHttpsUrl,
+  readJson,
+  readRecord,
+} from "@ubdf/schema";
 import type { FilterParserAdapter, LintOptions } from "./compiler.ts";
 import { compileWorkspace, lintWorkspace } from "./compiler.ts";
 import { aglintAdapter } from "./parser-adapter.ts";
@@ -18,6 +26,24 @@ const adapter: FilterParserAdapter = {
     };
   },
 };
+
+function gitSha(value: string) {
+  const parsed = parseGitSha(value);
+  if (parsed === null) throw new Error(`Invalid test SHA: ${value}`);
+  return parsed;
+}
+
+function homepageUrl(value: string) {
+  const parsed = parseHttpsUrl(value);
+  if (parsed === null) throw new Error(`Invalid test URL: ${value}`);
+  return parsed.text;
+}
+
+function host(value: string) {
+  const parsed = parseHost(value);
+  if (parsed === null) throw new Error(`Invalid test host: ${value}`);
+  return parsed;
+}
 
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "ubouf-builder-"));
@@ -72,7 +98,12 @@ ${extra}
 
 function build(rootDir: string, outDir = "dist") {
   return compileWorkspace(
-    { rootDir, outDir, gitSha: "demo", homepageUrl: "https://example.org" },
+    {
+      rootDir,
+      outDir,
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
+    },
     adapter,
   );
 }
@@ -105,8 +136,8 @@ test("Reuses validated variants and preserves full-build artifacts after source 
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-adapter-v1",
@@ -162,8 +193,8 @@ test("Rebuilds graph and bundles, removes stale artifacts, and invalidates share
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-adapter-v1",
@@ -194,15 +225,18 @@ include = ["a.example"]
     );
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    expect(
-      (await Bun.file(join(root, "incremental/manifest.json")).json()).bundles
-        .all.members,
+    expect<unknown>(
+      [
+        ...parseBuildManifest(
+          await readJson(Bun.file(join(root, "incremental/manifest.json"))),
+        ).bundles.values(),
+      ].find((bundle) => bundle.name === "all")?.members,
     ).toEqual(["a.example/dark"]);
 
     await rm(join(root, "filters/b.example"), { recursive: true });
     await compileWorkspace(options, spy);
     expect(calls).toHaveLength(2);
-    expect(
+    expect<unknown>(
       await Bun.file(join(root, "incremental/raw/b.example/dark.txt")).exists(),
     ).toBe(false);
 
@@ -232,8 +266,8 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-adapter-v1",
@@ -243,18 +277,24 @@ test("Treats missing and corrupt incremental cache files as cold builds", async 
     await rm(join(root, ".filter-build-cache"), { recursive: true });
     await compileWorkspace(options, spy);
     const [cache] = await readdir(join(root, ".filter-build-cache"));
-    await Bun.write(join(root, ".filter-build-cache", cache!), "not json");
+    if (cache === undefined) throw new Error("Expected a cache file");
+    await Bun.write(join(root, ".filter-build-cache", cache), "not json");
     await compileWorkspace(options, spy);
-    const cachePath = join(root, ".filter-build-cache", cache!);
-    const validCache = await Bun.file(cachePath).json();
-    validCache.variants["a.example/dark"].ruleCount = 99;
+    const cachePath = join(root, ".filter-build-cache", cache);
+    const validCache = readRecord(await readJson(Bun.file(cachePath)), "cache");
+    const variants = readRecord(validCache.variants, "variants");
+    const variant = readRecord(variants["a.example/dark"], "variant");
+    variants["a.example/dark"] = { ...variant, ruleCount: 99 };
+    validCache.variants = variants;
     await Bun.write(cachePath, `${JSON.stringify(validCache)}\n`);
     await compileWorkspace(options, spy);
     expect(calls).toBe(4);
     expect(
-      (await Bun.file(join(root, "incremental/manifest.json")).json()).entries[
-        "a.example/dark"
-      ].ruleCount,
+      [
+        ...parseBuildManifest(
+          await readJson(Bun.file(join(root, "incremental/manifest.json"))),
+        ).entries,
+      ].find(([id]) => id === "a.example/dark")?.[1].ruleCount,
     ).toBe(1);
     expect(
       await Bun.file(join(root, "incremental/manifest.json")).exists(),
@@ -267,7 +307,7 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     await writeHost(root, "b.example");
     await writeHost(
       root,
-      "a.example",
+      host("a.example"),
       'includes = ["b.example/dark"]\n[aliases]\nold = "dark"',
     );
     await writeBundle(root, "all", "all-defaults");
@@ -285,22 +325,24 @@ test("Builds raw files, a manifest, and each bundle mode in dependency order", a
     );
     const manifest = await build(root);
 
-    expect<unknown>(manifest.aliases).toEqual({
+    expect<unknown>(Object.fromEntries(manifest.aliases)).toEqual({
       "a.example/old": "a.example/dark",
     });
-    expect<unknown>(manifest.bundles.all?.members).toEqual([
-      "a.example/dark",
-      "b.example/dark",
-    ]);
-    expect<unknown>(manifest.bundles["dark-mode"]?.members).toEqual([
-      "b.example/dark",
-    ]);
-    expect<unknown>(manifest.bundles.manual?.members).toEqual([
-      "a.example/dark",
-    ]);
-    expect(await Bun.file(join(root, "dist/manifest.json")).json()).toEqual(
-      manifest,
-    );
+    expect<unknown>(
+      [...manifest.bundles.values()].find((bundle) => bundle.name === "all")
+        ?.members,
+    ).toEqual(["a.example/dark", "b.example/dark"]);
+    expect<unknown>(
+      [...manifest.bundles.values()].find(
+        (bundle) => bundle.name === "dark-mode",
+      )?.members,
+    ).toEqual(["b.example/dark"]);
+    expect<unknown>(
+      [...manifest.bundles.values()].find((bundle) => bundle.name === "manual")
+        ?.members,
+    ).toEqual(["a.example/dark"]);
+    const raw = await readJson(Bun.file(join(root, "dist/manifest.json")));
+    expect(parseBuildManifest(raw)).toEqual(manifest);
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
@@ -398,18 +440,21 @@ test("Builds a selected host and its includes without emitting unrelated hosts o
       {
         rootDir,
         outDir: "dist",
-        gitSha: "demo",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef0"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       adapter,
-      "a.example",
+      host("a.example"),
     );
-    expect(Object.keys(manifest.entries)).toEqual([
+    expect<readonly string[]>([...manifest.entries.keys()]).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);
-    expect(Object.keys(manifest.hosts)).toEqual(["a.example", "b.example"]);
-    expect(manifest.bundles).toEqual({});
+    expect<readonly string[]>([...manifest.hosts.keys()]).toEqual([
+      host("a.example"),
+      "b.example",
+    ]);
+    expect(manifest.bundles.size).toBe(0);
     expect(
       await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
     ).toBe(false);
@@ -449,26 +494,28 @@ tags = []
       {
         rootDir,
         outDir: "dist",
-        gitSha: "demo",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef0"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       adapter,
-      "a.example",
+      host("a.example"),
     );
 
-    expect(Object.keys(manifest.entries)).toEqual([
+    expect<readonly string[]>([...manifest.entries.keys()]).toEqual([
       "a.example/dark",
       "b.example/dark",
     ]);
     expect<unknown>(
-      Object.values(manifest.entries).find(
+      [...manifest.entries.values()].find(
         (entry) => entry?.id === "a.example/dark",
       )?.resolvedIncludes,
     ).toEqual(["b.example/dark"]);
-    expect<unknown>(manifest.aliases).toEqual({
+    expect<unknown>(Object.fromEntries(manifest.aliases)).toEqual({
       "old.example/dark": "b.example/dark",
     });
-    expect(manifest.hosts["b.example"]?.variants).toEqual(["dark"]);
+    expect<unknown>(
+      [...manifest.hosts].find(([host]) => host === "b.example")?.[1].variants,
+    ).toEqual(["dark"]);
     expect(
       await Bun.file(join(rootDir, "dist/raw/c.example/dark.txt")).exists(),
     ).toBe(false);
@@ -500,11 +547,11 @@ test.each([
         {
           rootDir,
           outDir: "dist",
-          gitSha: "demo",
-          homepageUrl: "https://example.org",
+          gitSha: gitSha("abcdef0"),
+          homepageUrl: homepageUrl("https://example.org"),
         },
         adapter,
-        "a.example",
+        host("a.example"),
       ),
     ).rejects.toThrow(/regular file/i);
   });
@@ -526,14 +573,14 @@ test("Resolves aliases for retired hosts in bundle selections and includes", asy
     );
     const manifest = await build(root);
     expect<unknown>(
-      Object.values(manifest.entries).find(
+      [...manifest.entries.values()].find(
         (entry) => entry?.id === "a.example/dark",
       )?.resolvedIncludes,
     ).toEqual(["b.example/dark"]);
-    expect<unknown>(manifest.bundles.manual?.members).toEqual([
-      "a.example/dark",
-      "b.example/dark",
-    ]);
+    expect<unknown>(
+      [...manifest.bundles.values()].find((bundle) => bundle.name === "manual")
+        ?.members,
+    ).toEqual(["a.example/dark", "b.example/dark"]);
   });
 });
 
@@ -562,8 +609,8 @@ test("Recovers the last valid output after an interruption between renames and p
       {
         rootDir: root,
         outDir: "dist",
-        gitSha: "v1",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef1"),
+        homepageUrl: homepageUrl("https://example.org"),
         generatedAt: "2020-01-01T00:00:00.000Z",
       },
       adapter,
@@ -584,7 +631,7 @@ test("Recovers the last valid output after an interruption between renames and p
         },
       };
       await compileWorkspace(
-        { rootDir: ${JSON.stringify(root)}, outDir: "dist", gitSha: "v2", homepageUrl: "https://example.org" },
+        { rootDir: ${JSON.stringify(root)}, outDir: "dist", gitSha: "abcdef2", homepageUrl: "https://example.org" },
         adapter,
         undefined,
         { beforeOutputSwap: () => { process.exit(1); } },
@@ -610,10 +657,12 @@ test("Recovers the last valid output after an interruption between renames and p
     // Even if the next build fails lint, the interrupted previous output is recovered.
     await Bun.write(join(root, "filters/a.example/dark.ubo"), "BROKEN");
     await expect(build(root)).rejects.toMatchObject({ code: "LINT_FAILED" });
-    expect(
-      (await Bun.file(join(root, "dist/manifest.json")).json()).version,
-    ).toBe("v1");
-    expect(
+    expect<unknown>(
+      parseBuildManifest(
+        await readJson(Bun.file(join(root, "dist/manifest.json"))),
+      ).version,
+    ).toBe("abcdef1");
+    expect<unknown>(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
     expect(await Bun.file(join(root, ".dist.filter-build.lock")).exists()).toBe(
@@ -629,12 +678,12 @@ test("Recovers the last valid output after an interruption between renames and p
       {
         rootDir: root,
         outDir: "dist",
-        gitSha: "v2",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef2"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       adapter,
     );
-    expect(manifest.version).toBe("v2");
+    expect<string>(manifest.version).toBe("abcdef2");
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: white;)\n");
@@ -652,7 +701,7 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     await writeHost(root, "a.example");
     await writeBundle(root, "all", "all-defaults");
 
-    let releaseFirst!: () => void;
+    let releaseFirst = () => {};
     let markFirstEntered!: () => void;
     const firstEntered = new Promise<void>((resolve) => {
       markFirstEntered = resolve;
@@ -673,8 +722,8 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
       {
         rootDir: root,
         outDir: "dist",
-        gitSha: "first",
-        homepageUrl: "https://example.org",
+        gitSha: gitSha("abcdef1"),
+        homepageUrl: homepageUrl("https://example.org"),
       },
       blockingAdapter,
     );
@@ -686,8 +735,8 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
         {
           rootDir: root,
           outDir: "dist",
-          gitSha: "second",
-          homepageUrl: "https://example.org",
+          gitSha: gitSha("abcdef2"),
+          homepageUrl: homepageUrl("https://example.org"),
         },
         adapter,
       );
@@ -696,17 +745,20 @@ test("Gives an actionable diagnostic for an active lock owner and preserves simu
     }
     expect(caught).toBeInstanceOf(Error);
     expect(caught).toMatchObject({ code: "EEXIST" });
-    const message = (caught as Error).message;
+    if (!(caught instanceof Error)) throw new Error("Expected an error");
+    const message = caught.message;
     expect(message).toContain(`PID ${process.pid}`);
     expect(message).toContain(".dist.filter-build.lock");
     expect(message).toContain("dist");
 
     releaseFirst();
     const manifest = await firstBuild;
-    expect(manifest.version).toBe("first");
-    expect(
-      (await Bun.file(join(root, "dist/manifest.json")).json()).version,
-    ).toBe("first");
+    expect<string>(manifest.version).toBe("abcdef1");
+    expect<unknown>(
+      parseBuildManifest(
+        await readJson(Bun.file(join(root, "dist/manifest.json"))),
+      ).version,
+    ).toBe("abcdef1");
     expect(
       await Bun.file(join(root, "dist/raw/a.example/dark.txt")).text(),
     ).toBe("a.example##html:style(color: black;)\n");
@@ -883,8 +935,8 @@ tags = ["dark-mode"]
     const options = {
       rootDir: root,
       outDir: "incremental",
-      gitSha: "demo",
-      homepageUrl: "https://example.org",
+      gitSha: gitSha("abcdef0"),
+      homepageUrl: homepageUrl("https://example.org"),
       generatedAt: "2020-01-01T00:00:00.000Z",
       incremental: true,
       cacheKey: "test-aglint-v1",

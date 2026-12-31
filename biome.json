@@ -29,9 +29,25 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "preset": "recommended"
+      "preset": "recommended",
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "error"
+      }
     }
   },
+  "plugins": [
+    {
+      "path": "./tools/biome/no-type-assertions.grit",
+      "includes": ["**/*.ts", "**/*.tsx", "!packages/schema/src/domain.ts"]
+    },
+    {
+      "path": "./tools/biome/no-raw-json.grit",
+      "includes": ["**/*.ts", "**/*.tsx", "!packages/schema/src/readers.ts"]
+    }
+  ],
   "javascript": {
     "formatter": {
       "quoteStyle": "double"

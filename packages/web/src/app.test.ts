@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import type { Element } from "happy-dom";
 import { Window } from "happy-dom";
 import {
   filterIdParts,
@@ -170,21 +171,23 @@ describe("page", () => {
       generatedAt: "2026-01-01T00:00:00.000Z",
       expires: "4 days",
       hosts: Object.fromEntries(
-        [...new Set(entries.map((entry) => entry.host))].map((host) => [
-          host,
-          {
-            displayName: host,
-            variants: entries
-              .filter((entry) => entry.host === host)
-              .map((entry) => entry.variant),
-            ...(defaults[host] === undefined
-              ? {}
-              : {
-                  defaultVariant: filterIdParts(fixtureId(defaults[host]!))
-                    .variant,
-                }),
-          },
-        ]),
+        [...new Set(entries.map((entry) => entry.host))].map((host) => {
+          const defaultId = defaults[host];
+          return [
+            host,
+            {
+              displayName: host,
+              variants: entries
+                .filter((entry) => entry.host === host)
+                .map((entry) => entry.variant),
+              ...(defaultId === undefined
+                ? {}
+                : {
+                    defaultVariant: filterIdParts(fixtureId(defaultId)).variant,
+                  }),
+            },
+          ];
+        }),
       ),
       bundles: Object.fromEntries(
         Object.entries(bundles).map(([name, members]) => [
@@ -234,11 +237,18 @@ describe("page", () => {
       script,
     )(window, document, window.location, window.history, { clipboard });
 
-    const input = (selector: string) => {
+    const element = <T extends Element>(
+      selector: string,
+      type: { new (): T },
+    ): T => {
       const element = document.querySelector(selector);
-      if (!element) throw new Error(`Missing ${selector}`);
-      return element as unknown as HTMLInputElement;
+      if (!(element instanceof type)) {
+        throw new Error(`Missing expected element ${selector}`);
+      }
+      return element;
     };
+    const input = (selector: string) =>
+      element(selector, window.HTMLInputElement);
     return {
       window,
       copied,
@@ -246,7 +256,9 @@ describe("page", () => {
         copyWorks = false;
       },
       input,
-      click: (selector: string) => input(selector).click(),
+      button: (selector: string) => element(selector, window.HTMLButtonElement),
+      click: (selector: string) =>
+        element(selector, window.HTMLElement).click(),
       text: (id: string) => document.getElementById(id)?.textContent ?? "",
       address: () => input("#list-address").value,
       ticked: () =>
@@ -259,9 +271,8 @@ describe("page", () => {
         ),
       type: (selector: string, value: string) => {
         input(selector).value = value;
-        input(selector).dispatchEvent(
-          new window.Event("input", { bubbles: true }) as unknown as Event,
-        );
+        const event = new window.Event("input", { bubbles: true });
+        input(selector).dispatchEvent(event);
       },
     };
   }
@@ -299,7 +310,7 @@ describe("page", () => {
     page.click('input[value="none"]');
     expect(page.ticked()).toEqual([]);
     expect(page.address()).toBe("");
-    expect(page.input("#copy-address").disabled).toBe(true);
+    expect(page.button("#copy-address").disabled).toBe(true);
     page.click('input[value="beta.com/quiet"]');
     expect(page.address()).toBe(`${BASE}bundles/none?include=beta.com`);
     expect(page.text("selected-count")).toBe("1 filter selected");

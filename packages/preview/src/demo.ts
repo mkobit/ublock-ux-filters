@@ -8,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Host, PreviewLabel, VariantName } from "@ubdf/schema";
 import type { CanaryDriver } from "./canary.ts";
 import { CANARY_RULE, verifyCanary } from "./canary.ts";
 import type { CaptureDriver } from "./capture.ts";
@@ -20,6 +21,7 @@ import { ensureToolchain } from "./toolchain.ts";
 import type { WebDriverLaunchOptions } from "./webdriver.ts";
 import {
   classifyNavigationFailure,
+  parseWebDriverUrl,
   WAIT_FOR_TIMEOUT_MS,
   WebDriverClient,
 } from "./webdriver.ts";
@@ -34,9 +36,9 @@ export type DemoFormat = "png" | "webp";
 
 export interface DemoCliArgs {
   command: "demo";
-  host: string;
-  variant?: string;
-  label?: string;
+  host: Host;
+  variant?: VariantName;
+  label?: PreviewLabel;
   format: DemoFormat;
   scrollY: number;
   hover?: string;
@@ -63,9 +65,9 @@ export interface DemoDependencies {
 }
 
 export interface DemoResult {
-  host: string;
-  variant: string;
-  label: string;
+  host: Host;
+  variant: VariantName;
+  label: PreviewLabel;
   format: DemoFormat;
   outputPath: string;
   bytes: number;
@@ -228,15 +230,14 @@ export async function runDemo(
     });
 
     await runCanary(driver);
-    await driver.navigate(target.url);
+    await driver.navigate(parseWebDriverUrl(target.url));
 
     const [httpStatus, title, bodyText] = await Promise.all([
       driver.getHttpStatus().catch(() => null),
       driver.getTitle().catch(() => ""),
       driver
-        .executeScript<string>(
-          "return document.body?.innerText?.slice(0, 4000) ?? '';",
-        )
+        .executeScript("return document.body?.innerText?.slice(0, 4000) ?? '';")
+        .then((value) => (typeof value === "string" ? value : ""))
         .catch(() => ""),
     ]);
 

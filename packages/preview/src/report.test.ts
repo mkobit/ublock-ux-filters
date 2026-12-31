@@ -2,6 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  parseHost,
+  parseHttpsUrl,
+  parseJson,
+  parsePreviewLabel,
+  parseVariantName,
+} from "@ubdf/schema";
 import type { VisualReport } from "./report.ts";
 import {
   appendStepSummary,
@@ -9,6 +16,12 @@ import {
   renderGalleryHtml,
   writeVisualReport,
 } from "./report.ts";
+import { parseWebDriverUrl } from "./webdriver.ts";
+
+function required<T>(value: T | null): T {
+  if (value === null) throw new Error("Invalid test fixture");
+  return value;
+}
 
 const tempDirs: string[] = [];
 
@@ -33,10 +46,10 @@ describe("report", () => {
     baseRef: "abc1234",
     results: [
       {
-        host: "news.ycombinator.com",
-        variant: "dark-mode-github-dark",
-        label: "hn-frontpage",
-        url: "https://news.ycombinator.com/",
+        host: required(parseHost("news.ycombinator.com")),
+        variant: required(parseVariantName("dark-mode-github-dark")),
+        label: required(parsePreviewLabel("hn-frontpage")),
+        url: required(parseHttpsUrl("https://news.ycombinator.com/")).text,
         status: "captured",
         panels: {
           raw: "news.ycombinator.com/dark-mode-github-dark/hn-frontpage/raw.png",
@@ -45,10 +58,10 @@ describe("report", () => {
         },
       },
       {
-        host: "news.ycombinator.com",
-        variant: "compact-layout",
-        label: "hn-algolia",
-        url: "https://hn.algolia.com/",
+        host: required(parseHost("news.ycombinator.com")),
+        variant: required(parseVariantName("compact-layout")),
+        label: required(parsePreviewLabel("hn-algolia")),
+        url: required(parseHttpsUrl("https://hn.algolia.com/")).text,
         status: "captured",
         panels: {
           raw: "news.ycombinator.com/compact-layout/hn-algolia/raw.png",
@@ -56,32 +69,34 @@ describe("report", () => {
         },
       },
       {
-        host: "ebay.com",
-        variant: "dark-mode-github-dark",
-        label: "ebay-search",
-        url: "https://www.ebay.com/sch/i.html?_nkw=keyboard",
+        host: required(parseHost("ebay.com")),
+        variant: required(parseVariantName("dark-mode-github-dark")),
+        label: required(parsePreviewLabel("ebay-search")),
+        url: required(
+          parseHttpsUrl("https://www.ebay.com/sch/i.html?_nkw=keyboard"),
+        ).text,
         status: "skipped_by_config",
         panels: {},
       },
       {
-        host: "reddit.com",
-        variant: "old-variant",
-        label: "reddit-home",
-        url: "https://www.reddit.com/",
+        host: required(parseHost("reddit.com")),
+        variant: required(parseVariantName("old-variant")),
+        label: required(parsePreviewLabel("reddit-home")),
+        url: required(parseHttpsUrl("https://www.reddit.com/")).text,
         status: "removed",
         panels: {},
       },
       {
-        host: "example.com",
-        variant: "dark",
-        label: "blocked",
-        url: "https://example.com/",
+        host: required(parseHost("example.com")),
+        variant: required(parseVariantName("dark")),
+        label: required(parsePreviewLabel("blocked")),
+        url: required(parseHttpsUrl("https://example.com/")).text,
         status: "error",
         panels: { raw: "example.com/dark/blocked/raw.png" },
         error: {
           kind: "BOT_CHALLENGE",
           message: "Bot challenge <detected>",
-          finalUrl: "https://example.com/challenge",
+          finalUrl: parseWebDriverUrl("https://EXAMPLE.com/%7Echallenge"),
           httpStatus: 403,
           retryCount: 2,
           phaseTimingsMs: { canaryMs: 420, navigateMs: 1200 },
@@ -101,10 +116,8 @@ describe("report", () => {
     expect(existsSync(reportJsonPath)).toBe(true);
     expect(existsSync(indexHtmlPath)).toBe(true);
 
-    const parsed = JSON.parse(
-      readFileSync(reportJsonPath, "utf8"),
-    ) as VisualReport;
-    expect(parsed).toEqual(sampleReport);
+    const parsed = parseJson(readFileSync(reportJsonPath, "utf8"));
+    expect(parsed).toEqual(parseJson(JSON.stringify(sampleReport)));
 
     const html = readFileSync(indexHtmlPath, "utf8");
     expect(html).toContain("<!doctype html>");
@@ -112,6 +125,10 @@ describe("report", () => {
     expect(html).toContain("SKIPPED_BY_CONFIG");
     expect(html).toContain("Removed");
     expect(html).toContain("BOT_CHALLENGE");
+    expect(html).toContain("https://EXAMPLE.com/%7Echallenge");
+    expect(readFileSync(reportJsonPath, "utf8")).toContain(
+      "https://EXAMPLE.com/%7Echallenge",
+    );
     expect(html).toContain("Bot challenge &lt;detected&gt;");
     expect(html).toContain("example.com/dark/blocked/failure-pr.png");
     expect(html).toContain(

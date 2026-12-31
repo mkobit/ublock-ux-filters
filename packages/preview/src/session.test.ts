@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseJson } from "@ubdf/schema";
 import {
   buildSanitizedEnv,
   cloneDirectoryWithHardlinks,
@@ -17,6 +18,58 @@ import {
 } from "./session.ts";
 
 const tempDirs: string[] = [];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isPoliciesFile(value: unknown): value is {
+  policies: {
+    Extensions: { Install: string[] };
+    "3rdparty": {
+      Extensions: {
+        "uBlock0@raymondhill.net": {
+          adminSettings: {
+            userSettings: { autoUpdate: boolean };
+            selectedFilterLists: string[];
+            userFilters: string;
+          };
+        };
+      };
+    };
+  };
+} {
+  if (!isRecord(value) || !isRecord(value["policies"])) return false;
+  const policies = value["policies"];
+  const extensions = policies["Extensions"];
+  const thirdParty = policies["3rdparty"];
+  if (
+    !isRecord(extensions) ||
+    !Array.isArray(extensions["Install"]) ||
+    !extensions["Install"].every((path) => typeof path === "string") ||
+    !isRecord(thirdParty) ||
+    !isRecord(thirdParty["Extensions"])
+  )
+    return false;
+  const ublock = thirdParty["Extensions"]["uBlock0@raymondhill.net"];
+  if (!isRecord(ublock) || !isRecord(ublock["adminSettings"])) return false;
+  const admin = ublock["adminSettings"];
+  const settings = admin["userSettings"];
+  return (
+    isRecord(settings) &&
+    typeof settings["autoUpdate"] === "boolean" &&
+    Array.isArray(admin["selectedFilterLists"]) &&
+    admin["selectedFilterLists"].every((item) => typeof item === "string") &&
+    typeof admin["userFilters"] === "string"
+  );
+}
+
+function isNodeErrorWithCode(
+  error: unknown,
+  code: string,
+): error is NodeJS.ErrnoException {
+  return isRecord(error) && error["code"] === code;
+}
 
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -99,22 +152,8 @@ describe("session", () => {
         "policies.json",
       );
       expect(existsSync(policiesPath)).toBe(true);
-      const policies = JSON.parse(readFileSync(policiesPath, "utf8")) as {
-        policies: {
-          Extensions: { Install: string[] };
-          "3rdparty": {
-            Extensions: {
-              "uBlock0@raymondhill.net": {
-                adminSettings: {
-                  userSettings: { autoUpdate: boolean };
-                  selectedFilterLists: string[];
-                  userFilters: string;
-                };
-              };
-            };
-          };
-        };
-      };
+      const policies = parseJson(readFileSync(policiesPath, "utf8"));
+      if (!isPoliciesFile(policies)) throw new Error("Invalid policy fixture");
       expect(policies.policies.Extensions.Install).toEqual([
         "/cache/uBlock0.xpi",
       ]);
@@ -155,10 +194,12 @@ describe("session", () => {
 
     const exdevDest = join(root, "exdev-dest");
     cloneDirectoryWithHardlinks(firefoxDir, exdevDest, () => {
-      const err = new Error(
-        "cross-device link not permitted",
-      ) as NodeJS.ErrnoException;
-      err.code = "EXDEV";
+      const err = Object.assign(new Error("cross-device link not permitted"), {
+        code: "EXDEV",
+      });
+      if (!isNodeErrorWithCode(err, "EXDEV")) {
+        throw new Error("Expected errno error fixture");
+      }
       throw err;
     });
     expect(existsSync(join(exdevDest, "firefox"))).toBe(true);

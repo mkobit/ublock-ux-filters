@@ -1,11 +1,12 @@
 import { join } from "node:path";
 import type {
+  BaseUrl,
   BuildManifest,
   ManifestBundle,
   ManifestEntry,
   ManifestHost,
 } from "../../schema/src/index.ts";
-import { EMPTY_BUNDLE } from "../../schema/src/index.ts";
+import { EMPTY_BUNDLE, parseBaseUrl } from "../../schema/src/index.ts";
 import { buildAddress } from "./address.ts";
 import { REPOSITORY_URL } from "./links.ts";
 
@@ -22,7 +23,7 @@ export interface VariantCatalogItem {
 export interface RenderCatalogInput {
   manifest: BuildManifest;
   variants: VariantCatalogItem[];
-  baseUrl: string;
+  baseUrl: BaseUrl;
 }
 
 export function escapeHtml(value: string): string {
@@ -34,19 +35,20 @@ export function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-export function normalizeBaseUrl(baseUrl: string): string {
+export function normalizeBaseUrl(baseUrl: string): BaseUrl {
   const trimmed = baseUrl.trim();
-  if (!trimmed) {
-    throw new Error("Base URL must not be empty.");
-  }
-  const withSlash = trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
-  const parsed = new URL(withSlash);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+  if (!trimmed) throw new Error("Base URL must not be empty.");
+  const scheme = /^([a-z][a-z0-9+.-]*:)/i.exec(trimmed)?.[1];
+  if (scheme && scheme !== "http:" && scheme !== "https:") {
     throw new Error(
-      `Invalid base URL protocol "${parsed.protocol}". Expected http: or https:.`,
+      `Invalid base URL protocol "${scheme}". Expected http: or https:.`,
     );
   }
-  return parsed.toString();
+  const parsed = parseBaseUrl(baseUrl);
+  if (!parsed) {
+    throw new Error("Base URL must not be empty.");
+  }
+  return parsed;
 }
 
 function collectTags(variants: readonly VariantCatalogItem[]): string[] {
@@ -140,7 +142,7 @@ export function renderHtml(input: RenderCatalogInput): string {
     left.name.localeCompare(right.name),
   );
   const tags = collectTags(variants);
-  const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+  const normalizedBaseUrl = baseUrl;
   const start =
     bundles.find((bundle) => bundle.name === "all-defaults") ?? bundles[0];
   const startName = start?.name ?? EMPTY_BUNDLE;
@@ -202,7 +204,7 @@ export function renderHtml(input: RenderCatalogInput): string {
       : `<p>No filters are available.</p>`;
 
   return `<!DOCTYPE html>
-<html lang="en" data-base-url="${escapeHtml(normalizedBaseUrl)}">
+<html lang="en" data-base-url="${escapeHtml(normalizedBaseUrl.toString())}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

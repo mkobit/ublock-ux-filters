@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseHttpsUrl } from "@ubdf/schema";
 import type { CanaryDriver } from "./canary.ts";
 import {
   CANARY_EXPECTED_COLOR,
@@ -7,6 +8,11 @@ import {
   verifyCanary,
 } from "./canary.ts";
 import { CaptureFailureError } from "./webdriver.ts";
+
+function required<T>(value: T | null): T {
+  if (value === null) throw new Error("Invalid test fixture");
+  return value;
+}
 
 describe("startCanaryServer", () => {
   test("serves canary HTML at /canary and 404 elsewhere", async () => {
@@ -31,10 +37,10 @@ describe("verifyCanary", () => {
     const navigated: string[] = [];
     const driver: CanaryDriver = {
       async navigate(url) {
-        navigated.push(url);
+        navigated.push(url.toString());
       },
-      async executeScript<T>() {
-        return CANARY_EXPECTED_COLOR as T;
+      async executeScript() {
+        return CANARY_EXPECTED_COLOR;
       },
     };
 
@@ -52,9 +58,9 @@ describe("verifyCanary", () => {
     let checks = 0;
     const driver: CanaryDriver = {
       async navigate() {},
-      async executeScript<T>() {
+      async executeScript() {
         checks += 1;
-        return (checks >= 3 ? CANARY_EXPECTED_COLOR : "rgb(0, 0, 0)") as T;
+        return checks >= 3 ? CANARY_EXPECTED_COLOR : "rgb(0, 0, 0)";
       },
     };
 
@@ -69,8 +75,8 @@ describe("verifyCanary", () => {
   test("throws CaptureFailureError with UBO_LOAD_ERROR on timeout", async () => {
     const driver: CanaryDriver = {
       async navigate() {},
-      async executeScript<T>() {
-        return "rgb(0, 0, 0)" as T;
+      async executeScript() {
+        return "rgb(0, 0, 0)";
       },
     };
 
@@ -79,12 +85,9 @@ describe("verifyCanary", () => {
       throw new Error("Expected verifyCanary to throw");
     } catch (error) {
       expect(error).toBeInstanceOf(CaptureFailureError);
-      expect((error as CaptureFailureError).captureError.kind).toBe(
-        "UBO_LOAD_ERROR",
-      );
-      expect((error as CaptureFailureError).message).toContain(
-        "observed: rgb(0, 0, 0)",
-      );
+      if (!(error instanceof CaptureFailureError)) throw error;
+      expect(error.captureError.kind).toBe("UBO_LOAD_ERROR");
+      expect(error.message).toContain("observed: rgb(0, 0, 0)");
     }
   });
 });
@@ -92,8 +95,8 @@ describe("verifyCanary", () => {
 describe("startPreviewGate", () => {
   test("serves one local page per target that opens the target after the canary applies", async () => {
     const gate = startPreviewGate([
-      "https://example.com/one",
-      "https://example.com/two?a=</script>",
+      required(parseHttpsUrl("https://example.com/one")).text,
+      required(parseHttpsUrl("https://example.com/two?a=</script>")).text,
     ]);
     try {
       const pages = await Promise.all(

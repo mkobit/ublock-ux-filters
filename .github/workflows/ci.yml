@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           # The action's default cache key omits .mise/mise.lock.
           cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
       - name: Build the proposed catalog
@@ -99,7 +99,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@v5.5.0
+      - uses: jdx/mise-action@v5.6.0
         with:
           cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
       - run: bun install --frozen-lockfile

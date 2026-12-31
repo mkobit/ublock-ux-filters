@@ -1,0 +1,6 @@
+[mcp_servers.stitch]
+url = "https://stitch.googleapis.com/mcp"
+tool_timeout_sec = 300
+
+[mcp_servers.stitch.env_http_headers]
+X-Goog-Api-Key = "STITCH_API_KEY"

@@ -99,7 +99,8 @@ uBlock Origin downloads each list again every 4 days.
 
 ## Build the lists
 
-From the repository root, use Mise to run the pinned version of Bun.
+From the repository root, use Mise to run the version of Bun pinned in
+[`.mise/config.toml`](.mise/config.toml) and [`.mise/mise.lock`](.mise/mise.lock).
 
 ```sh
 mise exec -- bun install --frozen-lockfile

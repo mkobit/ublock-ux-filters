@@ -81,6 +81,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5.5.0
+        with:
+          cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
       - run: bun install --frozen-lockfile
       - name: Download the built site
         id: download
@@ -155,6 +157,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@v5.5.0
+        with:
+          cache_key_prefix: mise-${{ hashFiles('.mise/mise.lock') }}
       - run: bun install --frozen-lockfile
       - name: Delete the previews of recently closed pull requests
         env:

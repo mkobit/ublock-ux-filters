@@ -125,12 +125,25 @@ jobs:
         id: deploy
         if: steps.download.outcome == 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/preview.log"
           bunx --no-install wrangler preview --name "pr-$PR" --json | tee "$log"
+          # Cleanup may have run before Wrangler finished creating the preview.
+          state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+          if [[ "$state" == closed ]]; then
+            if ! output=$(bunx --no-install wrangler preview delete --name "pr-$PR" --skip-confirmation 2>&1); then
+              if [[ "$output" != *"Preview not found"* ]]; then
+                echo "$output"
+                exit 1
+              fi
+            fi
+            echo "Pull request $PR closed during deployment. The preview is gone."
+            exit 0
+          fi
           url=$(grep -oE "https://pr-$PR-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev" "$log" | head -n 1 || true)
           if [ -z "$url" ]; then
             echo "::error::Cloudflare returned no preview address. Check preview_urls in the Wrangler config on main."

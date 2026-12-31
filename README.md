@@ -315,7 +315,7 @@ When you add or update an action in a workflow (or review a Dependabot Actions P
 
 ```sh
 gh actions-lock
-mise exec -- actionlint
+mise exec -- arbitre --no-online
 ```
 
 Commit the updated `.github/workflows/actions.lock` together with the workflow changes.

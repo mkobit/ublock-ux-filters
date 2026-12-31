@@ -1,36 +1,19 @@
 ---
 
 name: site-bootstrapping
-description: Workflow for bootstrapping a new filter website into Beads and onboarding it end to end in this repository. Use when starting support for a new host or creating site-onboarding Beads issues with the mol-new-filter-site formula.
+description: Set up Beads tracking for a new filter site. Use when a new host needs a workflow from investigation through visual verification.
 ---
 
 # Site bootstrapping
 
-Use the `mol-new-filter-site` formula to create persistent Beads tracking for a new host under `filters/<host>/`.
+Use the `mol-new-filter-site` formula to create persistent Beads tracking for each new host and UX goal. Site onboarding spans multiple sessions. For a variant on an existing host, track it as one issue and use [filter authoring](../filter-authoring/SKILL.md).
 
-## 1. Confirm scope before pouring
+If the request gives a host without a UX goal, ask for the goal before creating issues.
 
-If the user gives only a host name (for example, `yeggi.com`), ask which UX goal(s) to target before running `bd mol pour`.
-The formula creates one workflow per `(host, goal)` pair.
-
-When adding a variant to an existing host, do not use `mol-new-filter-site`; track it as a single issue and use [filter-authoring](../filter-authoring/SKILL.md) directly.
-
-## 2. Preview and pour the formula
-
-Use `pour` (not `wisp`) because site onboarding spans multiple sessions and needs persistent issue tracking.
-
-Preview the expanded graph first:
+Replace the example host and goal in this command to preview the workflow.
 
 ```sh
-mise exec -- bd mol pour mol-new-filter-site --var host=<host> --var goal="<goal>" --dry-run
+mise exec -- bd mol pour mol-new-filter-site --var host=example.com --var goal='dark mode' --dry-run
 ```
 
-After confirming the preview, remove `--dry-run` to create the issues:
-
-```sh
-mise exec -- bd mol pour mol-new-filter-site --var host=<host> --var goal="<goal>"
-```
-
-## 3. Execute stages
-
-- Follow [filter-authoring](../filter-authoring/SKILL.md) for host package creation, `filter.toml` fields, `.ubo` authoring, bundle membership, and build validation rules.
+Check that the graph has the expected host, goal, and dependencies. Then run the command without `--dry-run` to create the issues.

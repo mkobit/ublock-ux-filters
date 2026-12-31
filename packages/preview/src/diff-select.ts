@@ -7,8 +7,20 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import type { HostMeta } from "@ubdf/schema";
-import { parseHostMeta } from "@ubdf/schema";
+import type {
+  GitRef,
+  Host,
+  HostMeta,
+  HttpsUrl,
+  PreviewLabel,
+  VariantName,
+} from "@ubdf/schema";
+import {
+  filterIdParts,
+  parseHost,
+  parseHostMeta,
+  parseVariantName,
+} from "@ubdf/schema";
 import {
   compiledFilterPath,
   getTransitiveVariantIds,
@@ -21,17 +33,17 @@ const SHARED_BUILD_PREFIXES = ["packages/builder/", "packages/schema/"];
 
 export interface DiffClassification {
   hasSharedBuildChange: boolean;
-  changedTomlHosts: Set<string>;
-  changedUboFilesByHost: Map<string, Set<string>>;
+  changedTomlHosts: Set<Host>;
+  changedUboFilesByHost: Map<Host, Set<string>>;
 }
 
 export type PlannedCaptureTarget =
   | {
       kind: "capture";
-      host: string;
-      variant: string;
-      label: string;
-      url: string;
+      host: Host;
+      variant: VariantName;
+      label: PreviewLabel;
+      url: HttpsUrl;
       waitFor?: string;
       panelsMode: "2-way" | "3-way";
       prFilterPath: string;
@@ -39,17 +51,17 @@ export type PlannedCaptureTarget =
     }
   | {
       kind: "skipped_by_config";
-      host: string;
-      variant: string;
-      label: string;
-      url: string;
+      host: Host;
+      variant: VariantName;
+      label: PreviewLabel;
+      url: HttpsUrl;
     }
   | {
       kind: "removed";
-      host: string;
-      variant: string;
-      label: string;
-      url: string;
+      host: Host;
+      variant: VariantName;
+      label: PreviewLabel;
+      url: HttpsUrl;
     };
 
 export interface CapturePlan {
@@ -59,9 +71,9 @@ export interface CapturePlan {
 
 export interface SelectCapturePlanOptions {
   rootDir: string;
-  baseRef?: string;
-  host?: string;
-  variant?: string;
+  baseRef?: GitRef;
+  host?: Host;
+  variant?: VariantName;
   ci: boolean;
 }
 
@@ -72,11 +84,11 @@ export interface BaseCheckout {
 }
 
 export interface DiffSelectDependencies {
-  getChangedFiles?: (rootDir: string, baseRef: string) => Promise<string[]>;
+  getChangedFiles?: (rootDir: string, baseRef: GitRef) => Promise<string[]>;
   buildFilters?: (rootDir: string) => Promise<void>;
   prepareBaseCheckout?: (
     rootDir: string,
-    baseRef: string,
+    baseRef: GitRef,
   ) => Promise<BaseCheckout>;
 }
 
@@ -102,8 +114,8 @@ export function classifyChangedPaths(
   changedPaths: string[],
 ): DiffClassification {
   let hasSharedBuildChange = false;
-  const changedTomlHosts = new Set<string>();
-  const changedUboFilesByHost = new Map<string, Set<string>>();
+  const changedTomlHosts = new Set<Host>();
+  const changedUboFilesByHost = new Map<Host, Set<string>>();
 
   for (const rawPath of changedPaths) {
     const normalized = posix.normalize(rawPath.replaceAll("\\", "/"));
@@ -129,7 +141,8 @@ export function classifyChangedPaths(
       continue;
     }
 
-    const host = rest.slice(0, slashIdx);
+    const host = parseHost(rest.slice(0, slashIdx));
+    if (host === null) continue;
     const relPath = rest.slice(slashIdx + 1);
     if (relPath === "filter.toml") {
       changedTomlHosts.add(host);
@@ -155,7 +168,7 @@ export function classifyChangedPaths(
 
 function loadHostMetaIfExists(
   rootDir: string,
-  host: string,
+  host: Host,
 ): HostMeta | undefined {
   const filterTomlPath = join(rootDir, "filters", host, "filter.toml");
   if (!existsSync(filterTomlPath)) {
@@ -206,7 +219,7 @@ async function runCheckedCommand(
 
 async function defaultGetChangedFiles(
   rootDir: string,
-  baseRef: string,
+  baseRef: GitRef,
 ): Promise<string[]> {
   const stdout = await runCheckedCommand(
     ["git", "diff", "--name-only", `${baseRef}...HEAD`],
@@ -229,7 +242,7 @@ async function defaultBuildFilters(rootDir: string): Promise<void> {
 
 async function defaultPrepareBaseCheckout(
   rootDir: string,
-  baseRef: string,
+  baseRef: GitRef,
 ): Promise<BaseCheckout> {
   const tmpParent = mkdtempSync(join(tmpdir(), "ubouf-base-"));
   const worktreeDir = join(tmpParent, "worktree");
@@ -276,7 +289,7 @@ async function defaultPrepareBaseCheckout(
 function addTargetPlansForVariant(
   plans: PlannedCaptureTarget[],
   hostMeta: HostMeta,
-  variant: string,
+  variant: VariantName,
   ci: boolean,
   prDistDir: string,
   baseDistDir?: string,
@@ -328,8 +341,8 @@ function addTargetPlansForVariant(
 
 function validateHostAndVariantFilter(
   rootDir: string,
-  host?: string,
-  variant?: string,
+  host?: Host,
+  variant?: VariantName,
 ): void {
   if (variant !== undefined && host === undefined) {
     throw new Error("--variant requires --host");
@@ -341,9 +354,9 @@ function validateHostAndVariantFilter(
   if (
     hostMeta &&
     variant !== undefined &&
-    !Object.hasOwn(hostMeta.variants, variant)
+    ![...hostMeta.variants.keys()].some((name) => name === variant)
   ) {
-    const available = Object.keys(hostMeta.variants).join(", ");
+    const available = [...hostMeta.variants.keys()].join(", ");
     throw new Error(
       `Unknown variant '${variant}' for host '${host}'. Available variants: ${available}`,
     );
@@ -367,7 +380,10 @@ export async function selectCapturePlan(
   if (baseRef === undefined) {
     await buildFilters(rootDir);
     const plans: PlannedCaptureTarget[] = [];
-    const hosts = host !== undefined ? [host] : listHostDirs(rootDir);
+    const hosts =
+      host !== undefined
+        ? [host]
+        : listHostDirs(rootDir).flatMap((name) => parseHost(name) ?? []);
 
     for (const currentHost of hosts) {
       const hostMeta = loadHostMetaIfExists(rootDir, currentHost);
@@ -389,7 +405,7 @@ export async function selectCapturePlan(
       const variants =
         variant !== undefined
           ? [variant]
-          : Object.keys(hostMeta.variants).sort();
+          : [...hostMeta.variants.keys()].sort();
       for (const currentVariant of variants) {
         addTargetPlansForVariant(
           plans,
@@ -420,16 +436,19 @@ export async function selectCapturePlan(
   const plans: PlannedCaptureTarget[] = [];
 
   try {
-    const candidateHosts = new Set<string>(listHostDirs(rootDir));
-    for (const baseHost of listHostDirs(baseCheckout.baseRootDir)) {
-      candidateHosts.add(baseHost);
+    const candidateHosts = new Set(
+      listHostDirs(rootDir).flatMap((name) => parseHost(name) ?? []),
+    );
+    for (const baseHostName of listHostDirs(baseCheckout.baseRootDir)) {
+      const baseHost = parseHost(baseHostName);
+      if (baseHost !== null) candidateHosts.add(baseHost);
     }
     for (const tomlHost of diff.changedTomlHosts) {
       candidateHosts.add(tomlHost);
     }
 
-    const headMetaCache = new Map<string, HostMeta | undefined>();
-    const getHeadHostMeta = (hostName: string): HostMeta | undefined => {
+    const headMetaCache = new Map<Host, HostMeta | undefined>();
+    const getHeadHostMeta = (hostName: Host): HostMeta | undefined => {
       if (!headMetaCache.has(hostName)) {
         headMetaCache.set(hostName, loadHostMetaIfExists(rootDir, hostName));
       }
@@ -451,10 +470,14 @@ export async function selectCapturePlan(
         const variantNames =
           variant !== undefined
             ? [variant]
-            : Object.keys(headMeta.variants).sort();
+            : [...headMeta.variants.keys()].sort();
 
         for (const currentVariant of variantNames) {
-          const variantMeta = headMeta.variants[currentVariant];
+          const parsedVariant = parseVariantName(currentVariant);
+          const variantMeta =
+            parsedVariant === null
+              ? undefined
+              : headMeta.variants.get(parsedVariant);
           if (!variantMeta) {
             continue;
           }
@@ -477,14 +500,9 @@ export async function selectCapturePlan(
             getHeadHostMeta,
           );
           const uboChanged = transitiveIds.some((id) => {
-            const sepIdx = id.indexOf("/");
-            if (sepIdx <= 0) {
-              return false;
-            }
-            const depHost = id.slice(0, sepIdx);
-            const depVariant = id.slice(sepIdx + 1);
+            const { host: depHost, variant: depVariant } = filterIdParts(id);
             const depFile =
-              getHeadHostMeta(depHost)?.variants[depVariant]?.file;
+              getHeadHostMeta(depHost)?.variants.get(depVariant)?.file;
             return (
               depFile !== undefined &&
               (diff.changedUboFilesByHost.get(depHost)?.has(depFile) ?? false)
@@ -514,16 +532,13 @@ export async function selectCapturePlan(
           const headLabels = new Set(
             headMeta.preview.targets.map((target) => target.label),
           );
-          const baseVariants = Object.keys(baseMeta.variants).sort();
+          const baseVariants = [...baseMeta.variants.keys()].sort();
 
           for (const baseVariant of baseVariants) {
             if (variant !== undefined && baseVariant !== variant) {
               continue;
             }
-            const variantRemoved = !Object.hasOwn(
-              headMeta.variants,
-              baseVariant,
-            );
+            const variantRemoved = !headMeta.variants.has(baseVariant);
             for (const baseTarget of baseMeta.preview.targets) {
               if (variantRemoved || !headLabels.has(baseTarget.label)) {
                 plans.push({
@@ -538,7 +553,7 @@ export async function selectCapturePlan(
           }
         }
       } else if (tomlChanged && baseMeta?.preview) {
-        const baseVariants = Object.keys(baseMeta.variants).sort();
+        const baseVariants = [...baseMeta.variants.keys()].sort();
         for (const baseVariant of baseVariants) {
           if (variant !== undefined && baseVariant !== variant) {
             continue;

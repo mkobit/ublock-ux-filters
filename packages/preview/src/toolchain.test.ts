@@ -10,12 +10,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseHttpsUrl } from "@ubdf/schema";
 import {
   type BrowserManifest,
   computeFileSha256,
   ensureToolchain,
+  parseBrowserManifest,
   resolveCacheDir,
 } from "./toolchain.ts";
+
+function required<T>(value: T | null): T {
+  if (value === null) throw new Error("Invalid test fixture");
+  return value;
+}
 
 const tempRoots: string[] = [];
 
@@ -103,17 +110,17 @@ async function createFakeToolchainArtifacts(workDir: string): Promise<{
   const manifest: BrowserManifest = {
     firefox: {
       version: "153.7.0esr-test",
-      url: ffUrl,
+      url: required(parseHttpsUrl(ffUrl)).text,
       sha256: await computeFileSha256(firefoxTar),
     },
     geckodriver: {
       version: "0.37.1-test",
-      url: gdUrl,
+      url: required(parseHttpsUrl(gdUrl)).text,
       sha256: await computeFileSha256(gdTar),
     },
     ublockOrigin: {
       version: "1.77.0-test",
-      url: xpiUrl,
+      url: required(parseHttpsUrl(xpiUrl)).text,
       sha256: await computeFileSha256(xpiPath),
     },
   };
@@ -128,6 +135,40 @@ async function createFakeToolchainArtifacts(workDir: string): Promise<{
 }
 
 describe("toolchain", () => {
+  test("validates browser manifest artifacts", () => {
+    const artifact = {
+      version: "1.2.3",
+      url: "https://example.com/a",
+      sha256: "a".repeat(64),
+    };
+    const manifest = {
+      firefox: artifact,
+      geckodriver: artifact,
+      ublockOrigin: artifact,
+    };
+    expect(JSON.stringify(parseBrowserManifest(manifest))).toBe(
+      JSON.stringify(manifest),
+    );
+    expect(() =>
+      parseBrowserManifest({
+        ...manifest,
+        firefox: { ...artifact, url: "http://example.com/a" },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseBrowserManifest({
+        ...manifest,
+        firefox: { ...artifact, sha256: "bad" },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseBrowserManifest({
+        ...manifest,
+        firefox: { ...artifact, version: "../bad" },
+      }),
+    ).toThrow();
+    expect(() => parseBrowserManifest({ firefox: artifact })).toThrow();
+  });
   test("UBOUF_CACHE_DIR overrides default cache directory", () => {
     process.env["UBOUF_CACHE_DIR"] = "/tmp/custom-ubouf-cache";
     expect(resolveCacheDir()).toBe("/tmp/custom-ubouf-cache");

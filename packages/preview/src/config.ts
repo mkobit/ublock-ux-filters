@@ -1,21 +1,26 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HostMeta, PreviewTargetMeta } from "@ubdf/schema";
+import type {
+  Host,
+  HostMeta,
+  PreviewTargetMeta,
+  VariantName,
+} from "@ubdf/schema";
 import { parseHostMeta } from "@ubdf/schema";
 
 export interface PreviewConfig {
-  host: string;
-  variant: string;
+  host: Host;
+  variant: VariantName;
   targets: PreviewTargetMeta[];
 }
 
 export function resolveVariantName(
   hostMeta: HostMeta,
-  requestedVariant?: string,
-): string {
-  const available = Object.keys(hostMeta.variants);
+  requestedVariant?: VariantName,
+): VariantName {
+  const available = [...hostMeta.variants.keys()];
   if (requestedVariant !== undefined) {
-    if (!Object.hasOwn(hostMeta.variants, requestedVariant)) {
+    if (!hostMeta.variants.has(requestedVariant)) {
       throw new Error(
         `Unknown variant '${requestedVariant}' for host '${hostMeta.host}'. Available variants: ${available.join(", ")}`,
       );
@@ -36,7 +41,7 @@ export function resolveVariantName(
   );
 }
 
-function readHostMeta(rootDir: string, host: string): HostMeta {
+function readHostMeta(rootDir: string, host: Host): HostMeta {
   const filterTomlPath = join(rootDir, "filters", host, "filter.toml");
   if (!existsSync(filterTomlPath)) {
     throw new Error(
@@ -50,15 +55,15 @@ function readHostMeta(rootDir: string, host: string): HostMeta {
 
 export function firstPreviewUrl(
   rootDir: string,
-  host: string,
-): string | undefined {
+  host: Host,
+): PreviewTargetMeta["url"] | undefined {
   return readHostMeta(rootDir, host).preview?.targets[0]?.url;
 }
 
 export function loadPreviewConfig(
   rootDir: string,
-  host: string,
-  requestedVariant?: string,
+  host: Host,
+  requestedVariant?: VariantName,
 ): PreviewConfig {
   const hostMeta = readHostMeta(rootDir, host);
   const variant = resolveVariantName(hostMeta, requestedVariant);

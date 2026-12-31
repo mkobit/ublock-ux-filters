@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseBuildManifest, readJson } from "../../schema/src/index.ts";
 import { buildWebCatalog, createLocalWebHandler } from "./index.ts";
 import type { BuildManifest } from "./render.ts";
 
@@ -47,10 +48,9 @@ describe("@ubdf/web end-to-end integration", () => {
       filtersDir: join(REPO_ROOT, "filters"),
     });
 
-    manifest = (await Bun.file(
-      join(outDir, "manifest.json"),
-    ).json()) as BuildManifest;
-    const sortedEntryIds = Object.keys(manifest.entries).sort((a, b) =>
+    const raw = await readJson(Bun.file(join(outDir, "manifest.json")));
+    manifest = parseBuildManifest(raw);
+    const sortedEntryIds = [...manifest.entries.keys()].sort((a, b) =>
       a.localeCompare(b),
     );
     const id0 = sortedEntryIds[0];
@@ -113,12 +113,13 @@ describe("@ubdf/web end-to-end integration", () => {
     expect(manifestResponse.headers.get("content-type")).toBe(
       "application/json; charset=utf-8",
     );
-    const servedManifest = (await manifestResponse.json()) as BuildManifest;
-    expect(Object.keys(servedManifest.entries)).toEqual(
-      Object.keys(manifest.entries),
-    );
+    const raw = await readJson(manifestResponse);
+    const servedManifest = parseBuildManifest(raw);
+    expect([...servedManifest.entries.keys()]).toEqual([
+      ...manifest.entries.keys(),
+    ]);
 
-    for (const bundle of Object.values(manifest.bundles)) {
+    for (const bundle of [...manifest.bundles.values()]) {
       const bundleResponse = await fetch(`${origin}/bundles/${bundle.name}`);
       expect(bundleResponse.status).toBe(200);
       expect(bundleResponse.headers.get("content-type")).toBe(
@@ -130,7 +131,7 @@ describe("@ubdf/web end-to-end integration", () => {
       );
     }
 
-    for (const entry of Object.values(manifest.entries)) {
+    for (const entry of manifest.entries.values()) {
       const rawResponse = await fetch(`${origin}/${entry.fragmentPath}`);
       expect(rawResponse.status).toBe(200);
       expect(rawResponse.headers.get("content-type")).toBe(
@@ -181,7 +182,7 @@ describe("@ubdf/web end-to-end integration", () => {
   });
 
   test("a bundle that names all its members again has the same rules", async () => {
-    const [bundle] = Object.values(manifest.bundles);
+    const [bundle] = [...manifest.bundles.values()];
     if (!bundle) throw new Error("Expected a bundle.");
     const body = (text: string) => text.slice(text.indexOf("\n\n"));
     const release = await (

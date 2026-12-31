@@ -1,17 +1,27 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import type { Element } from "happy-dom";
 import { Window } from "happy-dom";
-import { selectFilters } from "../../schema/src/index.ts";
-import type { PageCatalog } from "./address.ts";
+import {
+  filterIdParts,
+  parseBaseUrl,
+  parseBuildManifest,
+  parseBundleSelection,
+  parseFilterId,
+} from "../../schema/src/index.ts";
 import {
   buildAddress,
   loadSelection,
   namesFor,
   parseAddress,
+  parsePageCatalog,
+  selectAddressFilters,
 } from "./address.ts";
-import type { BuildManifest, VariantCatalogItem } from "./render.ts";
+import type { VariantCatalogItem } from "./render.ts";
 import { renderAppJs, renderHtml } from "./render.ts";
 
 const BASE = "https://lists.example.test/";
+const baseUrl = parseBaseUrl(BASE);
+if (baseUrl === null) throw new Error("Invalid test base URL");
 const defaults: Record<string, string> = {
   "alpha.com": "alpha.com/dark",
   "beta.com": "beta.com/quiet",
@@ -27,14 +37,37 @@ const bundles: Record<string, string[]> = {
   "all-defaults": ["alpha.com/dark", "beta.com/quiet"],
   "dark-mode": ["alpha.com/dark", "gamma.com/dark"],
 };
-const catalog: PageCatalog = {
+const catalog = parsePageCatalog({
   ids,
   defaults,
   aliases: { "alpha.com/old": "alpha.com/light" },
   bundles,
-};
+});
+
+function fixtureBundle(text: string) {
+  const bundle = parseBundleSelection(text);
+  if (bundle === null) throw new Error(`Invalid bundle fixture: ${text}`);
+  return bundle;
+}
+
+function fixtureId(text: string) {
+  const id = parseFilterId(text);
+  if (id === null) throw new Error(`Invalid ID fixture: ${text}`);
+  return id;
+}
 
 describe("list addresses", () => {
+  test("reports the field path for an invalid embedded catalog shape", () => {
+    expect(() =>
+      parsePageCatalog({
+        ids: [],
+        defaults: {},
+        aliases: {},
+        bundles: { "all-defaults": ["alpha.com/dark", 42] },
+      }),
+    ).toThrow("bundles.all-defaults[1] must be a nonempty string");
+  });
+
   const subsets = Array.from({ length: 2 ** ids.length }, (_, bits) =>
     ids.filter((_id, index) => bits & (1 << index)),
   );
@@ -44,22 +77,21 @@ describe("list addresses", () => {
     (bundle) => {
       for (const chosen of subsets) {
         const url = new URL(
-          buildAddress(BASE, namesFor(catalog, bundle, chosen)),
+          buildAddress(
+            baseUrl,
+            namesFor(catalog, fixtureBundle(bundle), chosen.map(fixtureId)),
+          ),
         );
         const names = (key: string) =>
           url.searchParams.get(key)?.split(",") ?? [];
-        const served = selectFilters(
-          {
-            ids: new Set(ids),
-            defaults: new Map(Object.entries(defaults)),
-            aliases: new Map(),
-          },
-          bundles[bundle] ?? [],
+        const served = selectAddressFilters(
+          { ...catalog, aliases: new Map() },
+          (bundles[bundle] ?? []).map(fixtureId),
           names("include"),
           names("exclude"),
         );
-        expect(served).toEqual({ ids: chosen, unknown: [] });
-        expect(parseAddress(catalog, url.href)).toEqual({
+        expect<unknown>(served).toEqual({ ids: chosen, unknown: [] });
+        expect<unknown>(parseAddress(catalog, url.href)).toEqual({
           bundle,
           ...served,
         });
@@ -69,7 +101,10 @@ describe("list addresses", () => {
 
   test("an address uses a site name when it means the same", () => {
     const address = (bundle: string, chosen: string[]) =>
-      buildAddress(BASE, namesFor(catalog, bundle, chosen));
+      buildAddress(
+        baseUrl,
+        namesFor(catalog, fixtureBundle(bundle), chosen.map(fixtureId)),
+      );
     expect(address("none", ["beta.com/quiet", "alpha.com/light"])).toBe(
       `${BASE}bundles/none?include=alpha.com/light,beta.com`,
     );
@@ -82,7 +117,7 @@ describe("list addresses", () => {
   });
 
   test("loads encoded addresses, retired names, and reports unknown names", () => {
-    expect(
+    expect<unknown>(
       parseAddress(
         catalog,
         ` ${BASE}bundles/none?include=alpha.com%2Fold%2Cgone.com `,
@@ -97,13 +132,17 @@ describe("list addresses", () => {
   test.each(["", "all-defaults", `${BASE}`, `${BASE}bundles/other`])(
     "rejects %p",
     (text) => {
-      expect(parseAddress(catalog, text)).toBeUndefined();
+      expect<unknown>(parseAddress(catalog, text)).toBeUndefined();
     },
   );
 
   test("does not take a bundle name from the object prototype", () => {
     expect(
-      loadSelection(catalog, "constructor", new URLSearchParams()),
+      loadSelection(
+        catalog,
+        fixtureBundle("constructor"),
+        new URLSearchParams(),
+      ),
     ).toBeUndefined();
   });
 });
@@ -113,31 +152,43 @@ describe("page", () => {
   let script: string;
 
   beforeAll(async () => {
-    const variants: VariantCatalogItem[] = ids.map((id) => {
-      const [host = "", variant = ""] = id.split("/");
+    const entries = ids.map((id) => {
+      const { host, variant } = filterIdParts(fixtureId(id));
       return {
-        entry: {
-          id: id as VariantCatalogItem["entry"]["id"],
-          host,
-          variant,
-          description: `${variant} rules`,
-          tags: tagsById[id] ?? [],
-          resolvedIncludes: [],
-          fragmentPath: `raw/${id}.txt`,
-          ruleCount: 1,
-          sha256: "0",
-        },
-        displayName: host,
-        isDefault: defaults[host] === id,
-        rulesText: `${host}##.ad`,
-        assets: [],
+        id,
+        host,
+        variant,
+        description: `${variant} rules`,
+        tags: tagsById[id] ?? [],
+        resolvedIncludes: [],
+        fragmentPath: `raw/${id}.txt`,
+        ruleCount: 1,
+        sha256: "0".repeat(64),
       };
     });
-    const manifest: BuildManifest = {
+    const manifest = parseBuildManifest({
       version: "abc1234",
       generatedAt: "2026-01-01T00:00:00.000Z",
       expires: "4 days",
-      hosts: {},
+      hosts: Object.fromEntries(
+        [...new Set(entries.map((entry) => entry.host))].map((host) => {
+          const defaultId = defaults[host];
+          return [
+            host,
+            {
+              displayName: host,
+              variants: entries
+                .filter((entry) => entry.host === host)
+                .map((entry) => entry.variant),
+              ...(defaultId === undefined
+                ? {}
+                : {
+                    defaultVariant: filterIdParts(fixtureId(defaultId)).variant,
+                  }),
+            },
+          ];
+        }),
+      ),
       bundles: Object.fromEntries(
         Object.entries(bundles).map(([name, members]) => [
           name,
@@ -145,16 +196,23 @@ describe("page", () => {
             name,
             description: name,
             path: `bundles/${name}.txt`,
-            members: members as VariantCatalogItem["entry"]["id"][],
+            members,
           },
         ]),
       ),
       aliases: {},
-      entries: Object.fromEntries(
-        variants.map(({ entry }) => [entry.id, entry]),
-      ),
-    };
-    html = renderHtml({ manifest, variants, baseUrl: BASE });
+      entries: Object.fromEntries(entries.map((entry) => [entry.id, entry])),
+    });
+    const variants: VariantCatalogItem[] = [...manifest.entries.values()].map(
+      (entry) => ({
+        entry,
+        displayName: entry.host,
+        isDefault: defaults[entry.host] === entry.id,
+        rulesText: `${entry.host}##.ad`,
+        assets: [],
+      }),
+    );
+    html = renderHtml({ manifest, variants, baseUrl });
     script = await renderAppJs();
   });
 
@@ -179,11 +237,18 @@ describe("page", () => {
       script,
     )(window, document, window.location, window.history, { clipboard });
 
-    const input = (selector: string) => {
+    const element = <T extends Element>(
+      selector: string,
+      type: { new (): T },
+    ): T => {
       const element = document.querySelector(selector);
-      if (!element) throw new Error(`Missing ${selector}`);
-      return element as unknown as HTMLInputElement;
+      if (!(element instanceof type)) {
+        throw new Error(`Missing expected element ${selector}`);
+      }
+      return element;
     };
+    const input = (selector: string) =>
+      element(selector, window.HTMLInputElement);
     return {
       window,
       copied,
@@ -191,7 +256,9 @@ describe("page", () => {
         copyWorks = false;
       },
       input,
-      click: (selector: string) => input(selector).click(),
+      button: (selector: string) => element(selector, window.HTMLButtonElement),
+      click: (selector: string) =>
+        element(selector, window.HTMLElement).click(),
       text: (id: string) => document.getElementById(id)?.textContent ?? "",
       address: () => input("#list-address").value,
       ticked: () =>
@@ -204,9 +271,8 @@ describe("page", () => {
         ),
       type: (selector: string, value: string) => {
         input(selector).value = value;
-        input(selector).dispatchEvent(
-          new window.Event("input", { bubbles: true }) as unknown as Event,
-        );
+        const event = new window.Event("input", { bubbles: true });
+        input(selector).dispatchEvent(event);
       },
     };
   }
@@ -244,7 +310,7 @@ describe("page", () => {
     page.click('input[value="none"]');
     expect(page.ticked()).toEqual([]);
     expect(page.address()).toBe("");
-    expect(page.input("#copy-address").disabled).toBe(true);
+    expect(page.button("#copy-address").disabled).toBe(true);
     page.click('input[value="beta.com/quiet"]');
     expect(page.address()).toBe(`${BASE}bundles/none?include=beta.com`);
     expect(page.text("selected-count")).toBe("1 filter selected");

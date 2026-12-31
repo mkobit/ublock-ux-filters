@@ -1,14 +1,18 @@
 /// <reference lib="dom" />
 
-import type { BundleSelection, FilterId, Tag } from "../../schema/src/index.ts";
+import type {
+  BundleSelection,
+  FilterId,
+  Tag,
+} from "../../schema/src/domain.ts";
 import {
   EMPTY_BUNDLE,
   parseBaseUrl,
   parseBundleSelection,
   parseFilterId,
-  parseJson,
   parseTag,
-} from "../../schema/src/index.ts";
+} from "../../schema/src/domain.ts";
+import { parseJson } from "../../schema/src/readers.ts";
 import type { LoadedSelection } from "./address.ts";
 import {
   buildAddress,

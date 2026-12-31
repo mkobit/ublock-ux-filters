@@ -41,19 +41,20 @@ import {
   parseBuildManifest,
   parseBuildVersion,
   parseBundleMeta,
-  parseFilterId,
   parseHostMeta,
   parseSha256,
-  readCount,
-  readText as readField,
   readJson,
-  readMap,
-  readParsed,
-  readRecord,
   selectFilters,
   serializeBuildManifest,
   stripFragmentHeaders,
 } from "@ubdf/schema";
+import {
+  type CachedVariant,
+  type IncrementalCache,
+  type LockOwner,
+  parseIncrementalCache,
+  parseLockOwner,
+} from "@ubdf/schema/build-state";
 
 export { stripFragmentHeaders };
 
@@ -113,18 +114,6 @@ class BuildLockError extends Error {
 }
 
 type FilterEntry = Omit<ManifestEntry, "ruleCount" | "sha256">;
-
-interface CachedVariant {
-  source: Sha256;
-  ruleCount: number;
-}
-
-interface IncrementalCache {
-  version: 1;
-  shared: Sha256;
-  key: string;
-  variants: ReadonlyMap<FilterId, CachedVariant>;
-}
 
 async function status(path: string) {
   try {
@@ -194,36 +183,7 @@ async function cacheFor(
     await rejectSymlinks(root, path);
     if ((await status(path))?.isSymbolicLink()) return undefined;
     const raw = await readJson(Bun.file(path));
-    const value = readRecord(raw, "cache");
-    if (value.version !== 1) return undefined;
-    return {
-      version: 1,
-      shared: readParsed(
-        value.shared,
-        "shared",
-        parseSha256,
-        "a SHA-256 digest",
-      ),
-      key: readField(value.key, "key"),
-      variants: readMap(
-        value.variants,
-        "variants",
-        (id, field) =>
-          readParsed(id, field, parseFilterId, "a host/variant ID"),
-        (item, field) => {
-          const variant = readRecord(item, field);
-          return {
-            source: readParsed(
-              variant.source,
-              `${field}.source`,
-              parseSha256,
-              "a SHA-256 digest",
-            ),
-            ruleCount: readCount(variant.ruleCount, `${field}.ruleCount`),
-          };
-        },
-      ),
-    };
+    return parseIncrementalCache(raw);
   } catch {
     return undefined;
   }
@@ -753,12 +713,6 @@ async function isBuildOutput(directory: string) {
   return expected.size === found.size;
 }
 
-interface LockOwner {
-  pid: number;
-  startedAt: string;
-  hostname: string;
-}
-
 function isProcessAlive(pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -779,14 +733,8 @@ async function readLockOwner(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const raw = await readJson(Bun.file(ownerPath));
-      const owner = readRecord(raw, "lock owner");
-      const pid = readCount(owner.pid, "pid");
-      if (pid === 0) return undefined;
-      return {
-        pid,
-        startedAt: readField(owner.startedAt, "startedAt"),
-        hostname: readField(owner.hostname, "hostname"),
-      };
+      const owner = parseLockOwner(raw);
+      return owner.pid === 0 ? undefined : owner;
     } catch (error) {
       if (
         error instanceof Error &&

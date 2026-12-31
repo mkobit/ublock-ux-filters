@@ -154,7 +154,8 @@ See [`filters/news.ycombinator.com/package.json`](filters/news.ycombinator.com/p
 ### 2. Write the `.ubo` fragment and source credit
 
 Add uBlock Origin rules in a `.ubo` file inside the host directory, such as [`filters/news.ycombinator.com/dark-mode-github-dark.ubo`](filters/news.ycombinator.com/dark-mode-github-dark.ubo).
-Include header comments at the top of the fragment for title, homepage, and upstream attribution (`! Title:`, `! Homepage:`, `! Forked from:`).
+Include `! Title:` and `! Homepage:` comments at the top of the fragment.
+If you adapt an upstream filter, also include a `! Forked from:` comment.
 Write rules targeting only the domains you intend to support (for example, `news.ycombinator.com##...` and `hn.algolia.com##...`).
 
 The linter validates every `.ubo` file with `@adguard/aglint` targeting `ubo_any` (`no-invalid-modifiers` and `no-unsupported-css-pseudo-class` are errors, and inline linter config comments are disallowed).
@@ -168,7 +169,8 @@ A network rule, exception rules included, must meet one of these conditions:
 
 ### 3. Configure `filter.toml`
 
-Record upstream source credit at the top of `filter.toml` using `# Source URL:` and `# Source revision:` comments, then declare the host and variant metadata.
+If you adapt an upstream filter, add `# Source URL:` and `# Source revision:` comments at the top of `filter.toml`.
+Declare the host and variant metadata.
 See [`filters/news.ycombinator.com/filter.toml`](filters/news.ycombinator.com/filter.toml) and [`filters/ebay.com/filter.toml`](filters/ebay.com/filter.toml) for examples.
 
 Key fields validated by [`packages/schema/src/index.ts`](packages/schema/src/index.ts):

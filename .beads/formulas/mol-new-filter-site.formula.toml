@@ -23,12 +23,12 @@ description = "Inspect {{host}} and subdomains, DOM/CSS structure, key page type
 
 [[steps]]
 id = "specify"
-title = "Define {{host}} {{goal}} variant specification and set membership"
+title = "Define {{host}} {{goal}} variant specification and bundle membership"
 type = "task"
 priority = 2
 labels = ["filters"]
 needs = ["investigate"]
-description = "Decide the variant slug, default_variant, tags, sets/*.toml membership, allowed_domains, and [preview] target URLs and ci policy (ci = true vs ci = false) before scaffolding filters/{{host}}/."
+description = "Decide the variant slug, default_variant, tags, bundles/*.toml membership, allowed_domains, and [preview] target URLs and ci policy (ci = true vs ci = false) before scaffolding filters/{{host}}/."
 
 [[steps]]
 id = "scaffold"

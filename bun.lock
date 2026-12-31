@@ -40,6 +40,9 @@
     },
     "packages/schema": {
       "name": "@ubdf/schema",
+      "dependencies": {
+        "zod": "4.6.6",
+      },
     },
     "packages/web": {
       "name": "@ubdf/web",

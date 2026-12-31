@@ -88,7 +88,8 @@ async function writeFixture(
 
 afterEach(async () => {
   while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
+    const dir = tempDirs.pop();
+    if (dir === undefined) throw new Error("Missing temporary directory");
     await rm(dir, { recursive: true, force: true });
   }
 });

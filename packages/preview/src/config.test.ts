@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseHostMeta } from "@ubdf/schema";
+import { parseHost, parseHostMeta, parseVariantName } from "@ubdf/schema";
 import { loadPreviewConfig, resolveVariantName } from "./config.ts";
 
 const tempDirs: string[] = [];
@@ -40,10 +40,25 @@ const baseHostInput = {
   },
 };
 
+function host(text: string) {
+  const parsed = parseHost(text);
+  if (parsed === null) throw new Error(`Invalid test host '${text}'`);
+  return parsed;
+}
+
+function variant(text: string) {
+  const parsed = parseVariantName(text);
+  if (parsed === null) throw new Error(`Invalid test variant '${text}'`);
+  return parsed;
+}
+
 describe("resolveVariantName", () => {
   test("returns the requested variant when present", () => {
     expect<string>(
-      resolveVariantName(parseHostMeta(baseHostInput, "example.com"), "dark"),
+      resolveVariantName(
+        parseHostMeta(baseHostInput, "example.com"),
+        variant("dark"),
+      ),
     ).toBe("dark");
   });
 
@@ -51,13 +66,13 @@ describe("resolveVariantName", () => {
     expect(() =>
       resolveVariantName(
         parseHostMeta(baseHostInput, "example.com"),
-        "missing",
+        variant("missing"),
       ),
     ).toThrow(/Unknown variant 'missing'/);
     expect(() =>
       resolveVariantName(
         parseHostMeta(baseHostInput, "example.com"),
-        "constructor",
+        variant("constructor"),
       ),
     ).toThrow(/Unknown variant 'constructor'/);
   });
@@ -123,7 +138,7 @@ wait_for = "main"
 `,
     );
 
-    const config = loadPreviewConfig(root, "example.com");
+    const config = loadPreviewConfig(root, host("example.com"));
     expect<unknown>(config).toEqual({
       host: "example.com",
       variant: "clean",
@@ -139,7 +154,7 @@ wait_for = "main"
 
   test("throws when filter.toml is missing", () => {
     const root = makeTempRoot();
-    expect(() => loadPreviewConfig(root, "missing.example")).toThrow(
+    expect(() => loadPreviewConfig(root, host("missing.example"))).toThrow(
       /Host descriptor not found/,
     );
   });
@@ -160,7 +175,7 @@ description = "Clean"
 tags = ["ux"]
 `,
     );
-    expect(() => loadPreviewConfig(root, "example.com")).toThrow(
+    expect(() => loadPreviewConfig(root, host("example.com"))).toThrow(
       /does not declare \[preview\] targets/,
     );
   });
@@ -171,6 +186,6 @@ tags = ["ux"]
       join(root, "filters/example.com/filter.toml"),
       "host = [unclosed",
     );
-    expect(() => loadPreviewConfig(root, "example.com")).toThrow();
+    expect(() => loadPreviewConfig(root, host("example.com"))).toThrow();
   });
 });

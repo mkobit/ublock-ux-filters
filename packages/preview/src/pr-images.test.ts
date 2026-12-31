@@ -9,10 +9,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildPrComment, MAX_IMAGE_BYTES, MAX_TARGETS } from "./pr-images.ts";
+import { parseGitSha } from "@ubdf/schema";
+import {
+  buildPrComment,
+  MAX_IMAGE_BYTES,
+  MAX_TARGETS,
+  PrSiteUrl,
+} from "./pr-images.ts";
+
+function required<T>(value: T | null): T {
+  if (value === null) throw new Error("Invalid test fixture");
+  return value;
+}
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
-const URL = "https://pr-1-example.workers.dev";
+const SITE_URL = "https://pr-1-example.workers.dev";
 const PNG = Buffer.concat([
   Buffer.from("89504e470d0a1a0a", "hex"),
   Buffer.from("pixels"),
@@ -27,7 +38,11 @@ afterEach(() => {
   }
 });
 
-function setup(results: unknown, files: Record<string, Buffer | string> = {}) {
+function setup(
+  results: unknown,
+  files: Record<string, Buffer | string> = {},
+  siteUrl = SITE_URL,
+) {
   const root = mkdtempSync(join(tmpdir(), "ubouf-pr-images-"));
   tempDirs.push(root);
   const captureDir = join(root, "capture");
@@ -46,11 +61,37 @@ function setup(results: unknown, files: Record<string, Buffer | string> = {}) {
     siteDir,
     image,
     build: () =>
-      buildPrComment({ captureDir, siteDir, siteUrl: URL, sha: SHA }),
+      buildPrComment({
+        captureDir,
+        siteDir,
+        siteUrl: required(PrSiteUrl.parse(siteUrl)),
+        sha: required(parseGitSha(SHA)),
+      }),
   };
 }
 
 describe("pull request screenshots", () => {
+  test("preserves the supplied site URL text in Markdown", () => {
+    const siteUrl = "https://EXAMPLE.com/%7euser/";
+    const run = setup(
+      [{ ...PAGE, status: "captured" }],
+      {
+        [`${PAGE_DIR}/raw.png`]: PNG,
+        [`${PAGE_DIR}/pr.png`]: PNG,
+      },
+      siteUrl,
+    );
+    const comment = run.build();
+    expect(comment).toContain(`Preview of ${SHA}: ${siteUrl}`);
+    expect(comment).toContain(
+      `${siteUrl}/visual/0123456789ab/${PAGE_DIR}/pr.png`,
+    );
+  });
+
+  test("rejects a host that does not satisfy the domain parser", () => {
+    const run = setup([{ ...PAGE, host: "-bad.example", status: "captured" }]);
+    expect(run.build()).toContain("1 result(s) were not valid");
+  });
   test("shows the old and new rules side by side", () => {
     const run = setup([{ ...PAGE, status: "captured" }], {
       [`${PAGE_DIR}/raw.png`]: PNG,
@@ -58,7 +99,7 @@ describe("pull request screenshots", () => {
       [`${PAGE_DIR}/pr.png`]: PNG,
     });
     const comment = run.build();
-    const address = `${URL}/visual/0123456789ab/${PAGE_DIR}`;
+    const address = `${SITE_URL}/visual/0123456789ab/${PAGE_DIR}`;
     expect(comment).toContain("| Before | After |");
     expect(comment).toContain(`![Before](${address}/base.png)`);
     expect(comment).toContain(`![After](${address}/pr.png)`);

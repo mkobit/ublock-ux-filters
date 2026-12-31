@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Host, HttpsUrl, PreviewLabel, VariantName } from "@ubdf/schema";
 import type { CanaryDriver } from "./canary.ts";
 import { verifyCanary } from "./canary.ts";
 import type { BrowserSession, PrepareSessionOptions } from "./session.ts";
@@ -9,11 +10,13 @@ import type {
   CaptureError,
   NavigationFailure,
   WebDriverLaunchOptions,
+  WebDriverUrl,
 } from "./webdriver.ts";
 import {
   CaptureFailureError,
   classifyNavigationFailure,
   MAX_RETRIES,
+  parseWebDriverUrl,
   RETRY_BACKOFF_MS,
   WAIT_FOR_TIMEOUT_MS,
   WebDriverClient,
@@ -22,20 +25,20 @@ import {
 export type CapturePass = "raw" | "base" | "pr";
 
 export interface CaptureDriver extends CanaryDriver {
-  getCurrentUrl: () => Promise<string>;
+  getCurrentUrl: () => Promise<WebDriverUrl>;
   getTitle: () => Promise<string>;
   getHttpStatus: () => Promise<number | null>;
-  executeScript: <T>(script: string, args?: unknown[]) => Promise<T>;
+  executeScript: (script: string, args?: unknown[]) => Promise<unknown>;
   waitForSelector: (selector: string, timeoutMs?: number) => Promise<void>;
   takeScreenshot: () => Promise<Uint8Array>;
   close: () => Promise<void>;
 }
 
 export interface CaptureTargetSpec {
-  host: string;
-  variant: string;
-  label: string;
-  url: string;
+  host: Host;
+  variant: VariantName;
+  label: PreviewLabel;
+  url: HttpsUrl;
   waitFor?: string;
 }
 
@@ -61,9 +64,11 @@ export interface CaptureRunnerDependencies {
   sleep?: (ms: number) => Promise<void>;
 }
 
+export type CaptureTargetKey = `${Host}/${VariantName}/${PreviewLabel}`;
+
 export function targetKey(
   target: Pick<CaptureTargetSpec, "host" | "variant" | "label">,
-): string {
+): CaptureTargetKey {
   return `${target.host}/${target.variant}/${target.label}`;
 }
 
@@ -97,14 +102,14 @@ const SCRIPT_CHALLENGE_SCRIPT =
 
 async function inspectPage(
   driver: CaptureDriver,
-  requestedUrl: string,
+  requestedUrl: WebDriverUrl,
 ): Promise<{
-  finalUrl: string;
+  finalUrl: WebDriverUrl;
   httpStatus: number | null;
   failure: NavigationFailure | null;
 }> {
   const hasScriptChallenge = await driver
-    .executeScript<unknown>(SCRIPT_CHALLENGE_SCRIPT)
+    .executeScript(SCRIPT_CHALLENGE_SCRIPT)
     .then((value) => value === true)
     .catch(() => false);
   // Keep the requested URL if the current URL query fails.
@@ -113,9 +118,8 @@ async function inspectPage(
   const [title, bodyText] = await Promise.all([
     driver.getTitle().catch(() => ""),
     driver
-      .executeScript<string>(
-        "return document.body?.innerText?.slice(0, 4000) ?? '';",
-      )
+      .executeScript("return document.body?.innerText?.slice(0, 4000) ?? '';")
+      .then((value) => (typeof value === "string" ? value : ""))
       .catch(() => ""),
   ]);
   const failure = classifyNavigationFailure({
@@ -141,17 +145,17 @@ async function captureTargetWithRetries(
     const navStart = Date.now();
     let navigateMs = 0;
     let waitMs: number | undefined;
-    let finalUrl = target.url;
+    let finalUrl = parseWebDriverUrl(target.url);
     let httpStatus: number | null = null;
     let failure: NavigationFailure | null = null;
 
     try {
-      await driver.navigate(target.url);
+      await driver.navigate(parseWebDriverUrl(target.url));
       navigateMs = Date.now() - navStart;
 
       ({ finalUrl, httpStatus, failure } = await inspectPage(
         driver,
-        target.url,
+        parseWebDriverUrl(target.url),
       ));
 
       if (failure === null && target.waitFor !== undefined) {
@@ -172,7 +176,7 @@ async function captureTargetWithRetries(
         // Page scripts can navigate away during the wait.
         ({ finalUrl, httpStatus, failure } = await inspectPage(
           driver,
-          target.url,
+          parseWebDriverUrl(target.url),
         ));
         failure ??= selectorFailure;
       }
@@ -243,8 +247,8 @@ async function captureTargetWithRetries(
 export async function executePassForTargets(
   options: ExecutePassOptions,
   deps: CaptureRunnerDependencies = {},
-): Promise<Map<string, PassOutcome>> {
-  const outcomes = new Map<string, PassOutcome>();
+): Promise<Map<CaptureTargetKey, PassOutcome>> {
+  const outcomes = new Map<CaptureTargetKey, PassOutcome>();
   if (options.targets.length === 0) {
     return outcomes;
   }
@@ -290,7 +294,7 @@ export async function executePassForTargets(
             : {
                 kind: "UBO_LOAD_ERROR",
                 message: error instanceof Error ? error.message : String(error),
-                finalUrl: "http://127.0.0.1/canary",
+                finalUrl: parseWebDriverUrl("http://127.0.0.1/canary"),
                 httpStatus: null,
                 retryCount: 0,
                 phaseTimingsMs: { navigateMs: 0 },

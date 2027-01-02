@@ -16,6 +16,7 @@
       "!.worktrees",
       "!.filter-build-cache",
       "!.scratch",
+      "!.agents/skills/modern-web-guidance",
       "!node_modules",
       "!**/*.ubo"
     ]

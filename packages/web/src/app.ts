@@ -89,12 +89,12 @@ function showSelection() {
   const ids = currentIds();
   const empty = ids.length === 0;
   selectedCount.textContent = empty
-    ? "Tick at least one filter."
+    ? "Select at least one filter."
     : `${ids.length} ${ids.length === 1 ? "filter" : "filters"} selected`;
   futureNote.textContent =
     empty || bundle === EMPTY_BUNDLE
       ? ""
-      : `New filters in ${bundle} are added to this list for you.`;
+      : `New filters in ${bundle} are included automatically.`;
   address.value = empty
     ? ""
     : buildAddress(baseUrl, namesFor(catalog, bundle, ids));
@@ -236,7 +236,7 @@ loadForm.addEventListener("submit", (event) => {
     loaded.unknown.length > 0
       ? ` These names are not in the catalog now: ${loaded.unknown.join(", ")}.`
       : "";
-  loadStatus.textContent = `Loaded ${loaded.ids.length} ${loaded.ids.length === 1 ? "filter" : "filters"}.${skipped} Change the ticks above, then copy the new address.`;
+  loadStatus.textContent = `Loaded ${loaded.ids.length} ${loaded.ids.length === 1 ? "filter" : "filters"}.${skipped} Change the selections above, then copy the new address.`;
 });
 
 restorePageState();

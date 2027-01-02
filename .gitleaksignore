@@ -1,0 +1,3 @@
+# False positive: WebCrypto post-quantum algorithm name ('MLKEM768-X25519'), not a secret.
+# Source: .agents/skills/modern-web-guidance/guides/security/client-side-encryption.md:255
+9f5732224a9b3ac70b0bff16849dd138cb4182d41a05500e597181bb7576dcbe

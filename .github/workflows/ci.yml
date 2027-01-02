@@ -107,7 +107,9 @@ jobs:
         with:
           path: ~/.cache/ublock-ux-filters/browser
           key: browser-${{ runner.os }}-${{ hashFiles('packages/preview/browser-manifest.json') }}
-      - run: bun run capture --ci --base-ref ${{ github.event.pull_request.base.sha }}
+      - run: bun run capture --ci --base-ref "$BASE_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
